@@ -1,0 +1,83 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase
+from django.urls import reverse
+
+from crm.models import Campaign, Customer, Delivery
+
+
+def upload(content=None):
+    return SimpleUploadedFile("clientes.csv", content or b"nome;cidade;telefone\nSalao Exemplo;Maceio;82999990001\n", content_type="text/csv")
+
+
+class AdminTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser("admin-teste", password="only-in-test-not-an-account")
+        self.staff = get_user_model().objects.create_user("equipe-teste", is_staff=True)
+        self.import_url = reverse("admin:crm_customer_import")
+        self.campaign = Campaign.objects.create(name="Campanha sintética")
+        self.preview_url = reverse("admin:crm_campaign_preview", args=[self.campaign.pk])
+
+    def test_anonymous_cannot_view_customer_data_or_import(self):
+        for url in (self.import_url, self.preview_url, reverse("admin:crm_customer_changelist")):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("/admin/login/", response.url)
+
+    def test_staff_without_model_permissions_is_denied(self):
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(self.import_url).status_code, 403)
+        self.assertEqual(self.client.get(self.preview_url).status_code, 403)
+
+    def test_import_preview_does_not_write_and_apply_requires_matching_signed_preview(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.import_url, {"file": upload()})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Customer.objects.count(), 0)
+        token = response.context["form"].initial["preview_token"]
+        self.assertContains(response, "Salao Exemplo")
+        response = self.client.post(self.import_url, {"file": upload(), "confirm": "on", "preview_token": token})
+        self.assertEqual(response.status_code, 302)
+        customer = Customer.objects.get()
+        self.assertFalse(customer.identity_verified)
+        self.assertFalse(customer.contact_permissions.exists())
+
+    def test_confirmation_without_preview_or_changed_file_does_not_import(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.import_url, {"file": upload(), "confirm": "on"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Customer.objects.count(), 0)
+        preview = self.client.post(self.import_url, {"file": upload()})
+        token = preview.context["form"].initial["preview_token"]
+        response = self.client.post(self.import_url, {
+            "file": upload(b"nome;cidade\nOutro;Maceio\n"), "confirm": "on", "preview_token": token,
+        })
+        self.assertContains(response, "arquivo mudou")
+        self.assertEqual(Customer.objects.count(), 0)
+
+    def test_preview_token_is_bound_to_user(self):
+        self.client.force_login(self.user)
+        response = self.client.post(self.import_url, {"file": upload()})
+        token = response.context["form"].initial["preview_token"]
+        self.staff.user_permissions.add(*Permission.objects.filter(codename__in=["add_customer", "change_customer"]))
+        self.client.force_login(self.staff)
+        response = self.client.post(self.import_url, {"file": upload(), "confirm": "on", "preview_token": token})
+        self.assertContains(response, "arquivo mudou")
+        self.assertEqual(Customer.objects.count(), 0)
+
+    def test_import_requires_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        response = client.post(self.import_url, {"file": upload()})
+        self.assertEqual(response.status_code, 403)
+
+    def test_campaign_simulation_and_brand_links_render_without_writing(self):
+        Customer.objects.create(name="Salão <script>teste</script>", city="Maceió", phone="+5582999990001")
+        self.client.force_login(self.user)
+        response = self.client.get(self.preview_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Identidade profissional ainda não conferida", html=False)
+        self.assertContains(response, "&lt;script&gt;teste&lt;/script&gt;")
+        self.assertContains(response, "instagram.com/maismulhercosmeticos_br/")
+        self.assertEqual(Delivery.objects.count(), 0)

@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>A importação não concede autorização para mensagens e não confirma a identidade dos novos contatos.</p>
+<p>Campos: nome, cidade, uf, telefone, cnpj, email, instagram, site, servicos, relacionamento. Use <strong>prospect</strong>, <strong>current</strong> ou <strong>former</strong> em relacionamento.</p>
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {{ form.as_p }}
+  {% if rows is not None %}
+  <p>Confira a prévia abaixo. Para confirmar, selecione novamente o <strong>mesmo arquivo</strong>, marque a confirmação e envie. A prévia expira em 30 minutos.</p>
+  <button type="submit">Confirmar importação</button>
+  {% else %}<button type="submit">Gerar prévia sem gravar</button>{% endif %}
+</form>
+{% if rows is not None %}
+<h2>Prévia — {{ rows|length }} registro(s)</h2>
+<table><caption>Alterações propostas; divergências preservam os dados existentes.</caption>
+  <thead><tr><th scope="col">Registro</th><th scope="col">Nome</th><th scope="col">Cidade</th><th scope="col">Ação</th><th scope="col">Divergências</th></tr></thead>
+  <tbody>{% for row in rows %}<tr><td>{{ row.line }}</td><td>{{ row.name }}</td><td>{{ row.city }}</td><td>{{ row.action }}</td><td>{{ row.conflicts|join:", " }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}
