@@ -36,32 +36,65 @@ class CustomerAdmin(admin.ModelAdmin):
         return [path("importar/", self.admin_site.admin_view(self.import_view), name="crm_customer_import")] + super().get_urls()
 
     def import_view(self, request):
+        from .google_forms import read_form_responses
         from .importing import import_rows, preview_rows, read_rows
 
         if not (self.has_add_permission(request) and self.has_change_permission(request)):
             raise PermissionDenied
         form = ImportForm(request.POST or None, request.FILES or None)
         rows = None
+        responses = None
+        summary = None
+        can_confirm = False
         if request.method == "POST" and form.is_valid():
             upload = form.cleaned_data["file"]
             try:
                 data = upload.read()
                 upload.seek(0)
                 fingerprint = hashlib.sha256(data).hexdigest()
-                token_data = {"digest": fingerprint, "user": request.user.pk, "filename": upload.name}
-                parsed = read_rows(upload)
+                google_forms = form.cleaned_data["google_forms"]
+                default_state = form.cleaned_data["default_state"].upper() if google_forms else ""
+                token_data = {
+                    "digest": fingerprint, "user": request.user.pk, "filename": upload.name,
+                    "google_forms": google_forms, "default_state": default_state,
+                }
                 if form.cleaned_data["confirm"]:
                     try:
                         expected = signing.loads(form.cleaned_data["preview_token"], salt="customer-import", max_age=1800)
                     except signing.BadSignature:
                         raise ValidationError("Gere uma nova prévia antes de confirmar a importação.")
                     if expected != token_data:
-                        raise ValidationError("O arquivo mudou. Gere uma nova prévia antes de importar.")
-                    result = import_rows(parsed, source=upload.name)
+                        raise ValidationError("O arquivo mudou ou as opções foram alteradas. Gere uma nova prévia antes de importar.")
+                line_numbers = None
+                if google_forms:
+                    responses = read_form_responses(upload, default_state=default_state)
+                    candidates = [row for row in responses if row["can_import"]]
+                    parsed = [row["values"] for row in candidates]
+                    line_numbers = [row["line"] for row in candidates]
+                else:
+                    parsed = read_rows(upload)
+                if form.cleaned_data["confirm"]:
+                    if not parsed:
+                        raise ValidationError("Nenhuma linha pode ser importada.")
+                    result = import_rows(parsed, source=upload.name, line_numbers=line_numbers)
                     self.message_user(request, "Importação concluída. " + "; ".join(f"{key}: {value}" for key, value in result.items()), messages.SUCCESS)
                     return HttpResponseRedirect(reverse("admin:crm_customer_changelist"))
-                rows = preview_rows(parsed, source=upload.name)
-                form = ImportForm(initial={"preview_token": signing.dumps(token_data, salt="customer-import")})
+                rows = preview_rows(parsed, source=upload.name, line_numbers=line_numbers) if parsed else []
+                can_confirm = bool(parsed)
+                if responses is not None:
+                    summary = {
+                        "total": len(responses),
+                        "formatted": sum(row["phone_status"] == "Formato válido" for row in responses),
+                        "missing": sum(row["phone_status"] == "Ausente" for row in responses),
+                        "invalid": sum(row["phone_status"] == "Inválido" for row in responses),
+                        "candidates": len(parsed),
+                        "held": len(responses) - len(parsed),
+                        "conflicts": sum(row["action"] == "conflicts" for row in rows),
+                    }
+                form = ImportForm(initial={
+                    "preview_token": signing.dumps(token_data, salt="customer-import") if can_confirm else "",
+                    "google_forms": google_forms, "default_state": default_state,
+                })
             except ValidationError as exc:
                 form.add_error(None, exc)
         context = {
@@ -70,6 +103,9 @@ class CustomerAdmin(admin.ModelAdmin):
             "opts": self.model._meta,
             "form": form,
             "rows": rows,
+            "responses": responses,
+            "summary": summary,
+            "can_confirm": can_confirm,
         }
         return TemplateResponse(request, "admin/crm/customer/import.html", context)
 

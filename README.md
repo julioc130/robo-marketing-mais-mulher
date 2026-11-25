@@ -80,6 +80,10 @@ As migrações iniciais criam tabelas novas. Em um banco que já contenha dados,
 
 ### Importar a carteira existente
 
+Para uma exportação de respostas, marque **Arquivo de respostas do Google Forms** em **Clientes → Importar planilha**. Se o arquivo não tiver uma coluna de UF, informe a UF das respostas somente quando ela for conhecida. A prévia lista o estado de validação do WhatsApp e as pendências por linha original do arquivo. Linhas sem nome do estúdio, cidade, UF ou WhatsApp em formato válido, e linhas com telefone ou CNPJ repetido no arquivo, ficam fora da confirmação.
+
+O campo misto CPF/CNPJ aproveita apenas valores no formato de CNPJ. Um CNPJ ausente ou duvidoso fica sinalizado e permite importar o cadastro sem documento quando os demais campos estão aptos. A situação cadastral, o CNAE e a autorização para campanhas são conferidos separadamente. O importador ignora o nome pessoal do respondente, a data de nascimento e o endereço do formulário.
+
 No painel, acesse **Clientes → Importar planilha**, escolha o arquivo e gere a prévia. Para confirmar, selecione novamente o mesmo arquivo e marque a confirmação. O token da prévia expira em 30 minutos e só funciona para o mesmo arquivo e usuário. A importação confere novamente os dados atuais do banco ao gravar.
 
 O exemplo `examples/clientes.csv` contém somente dados sintéticos. Cabeçalhos principais: `nome`, `cidade`, `uf`, `telefone`, `cnpj`, `email`, `instagram`, `site`, `servicos`, `relacionamento`. Valores de relacionamento: `prospect`, `current`, `former` ou os equivalentes `novo`, `atual`, `antigo`.

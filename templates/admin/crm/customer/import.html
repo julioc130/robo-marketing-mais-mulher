@@ -5,11 +5,21 @@
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
   {{ form.as_p }}
-  {% if rows is not None %}
-  <p>Confira a prévia abaixo. Para confirmar, selecione novamente o <strong>mesmo arquivo</strong>, marque a confirmação e envie. A prévia expira em 30 minutos.</p>
+  {% if can_confirm %}
+  <p>Confira a prévia abaixo. Para confirmar, selecione novamente o <strong>mesmo arquivo</strong>, mantenha as opções, marque a confirmação e envie. A prévia expira em 30 minutos.</p>
   <button type="submit">Confirmar importação</button>
   {% else %}<button type="submit">Gerar prévia sem gravar</button>{% endif %}
 </form>
+{% if summary %}
+<h2>Respostas do Google Forms</h2>
+<p>{{ summary.total }} lidas · {{ summary.formatted }} com WhatsApp em formato válido · {{ summary.missing }} sem WhatsApp · {{ summary.invalid }} com WhatsApp inválido</p>
+<p>{{ summary.candidates }} seguem para a prévia do CRM, incluindo {{ summary.conflicts }} com divergências. {{ summary.held }} ficam fora da importação para revisão.</p>
+<table>
+  <caption>Conferência das respostas por linha do arquivo</caption>
+  <thead><tr><th scope="col">Linha</th><th scope="col">Estúdio</th><th scope="col">Cidade</th><th scope="col">WhatsApp</th><th scope="col">Pendências</th></tr></thead>
+  <tbody>{% for row in responses %}<tr><td>{{ row.line }}</td><td>{{ row.values.name }}</td><td>{{ row.values.city }}</td><td>{{ row.values.phone|default:row.phone_status }}</td><td>{{ row.issues|join:", "|default:"—" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
 {% if rows is not None %}
 <h2>Prévia — {{ rows|length }} registro(s)</h2>
 <table><caption>Alterações propostas; divergências preservam os dados existentes.</caption>

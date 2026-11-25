@@ -35,6 +35,11 @@ class PermissionForm(forms.ModelForm):
 
 
 class ImportForm(forms.Form):
+    google_forms = forms.BooleanField(label="Arquivo de respostas do Google Forms", required=False)
+    default_state = forms.RegexField(
+        label="UF das respostas sem UF", regex=r"^[A-Za-z]{2}$", max_length=2, required=False,
+        help_text="No Google Forms, preencha somente se a UF das linhas sem estado for conhecida.",
+    )
     file = forms.FileField(label="Planilha CSV ou XLSX", help_text="Máximo de 5 MB e 2.000 linhas. Inclua nome e cidade; os demais campos são opcionais.")
     confirm = forms.BooleanField(label="Conferi a prévia e quero importar", required=False)
     preview_token = forms.CharField(widget=forms.HiddenInput, required=False)
