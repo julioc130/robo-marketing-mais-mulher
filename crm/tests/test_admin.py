@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from crm.models import Campaign, Customer, Delivery
+from crm.models import Campaign, ContactPermission, Customer, Delivery
 
 
 def upload(content=None):
@@ -66,6 +66,45 @@ class AdminTests(TestCase):
         self.assertContains(response, "arquivo mudou")
         self.assertEqual(Customer.objects.count(), 0)
 
+    def test_google_forms_preview_and_confirm_import_only_reviewed_rows(self):
+        self.client.force_login(self.user)
+        content = (
+            "NOME COMPLETO;QUAL NOME DO SEU STUDIO?;QUAL SUA CIDADE?;WHATSAPP*;CPF/CNPJ;DATA DE NASCIMENTO\n"
+            "Pessoa A;Estúdio A;Maceió;(82) 99999-0001;123.456.789-00;01/01/2000\n"
+            "Pessoa B;Estúdio B;Maceió;;12.345.678/0001-99;01/01/2000\n"
+            "Pessoa C;Estúdio C;Maceió;inválido;;\n"
+            "Pessoa D;Estúdio D;Maceió;82999990004;14.632.390/0001-27;\n"
+            "Pessoa E;Estúdio E;Maceió;82999990004;14.632.390/0001-27;\n"
+        ).encode()
+        options = {"google_forms": "on", "default_state": "AL"}
+        response = self.client.post(self.import_url, {**options, "file": upload(content)})
+        self.assertContains(response, "CPF descartado")
+        self.assertContains(response, "WhatsApp repetido no arquivo")
+        self.assertContains(response, "CNPJ repetido no arquivo")
+        self.assertNotContains(response, "123.456.789-00")
+        self.assertNotContains(response, "01/01/2000")
+        self.assertEqual(response.context["summary"], {
+            "total": 5, "formatted": 3, "missing": 1, "invalid": 1,
+            "candidates": 1, "held": 4, "conflicts": 0,
+        })
+        self.assertFalse(Customer.objects.exists())
+        token = response.context["form"].initial["preview_token"]
+        confirmation = {**options, "confirm": "on", "preview_token": token}
+        changed = self.client.post(self.import_url, {
+            **confirmation, "default_state": "PE", "file": upload(content),
+        })
+        self.assertContains(changed, "opções foram alteradas")
+        self.assertFalse(Customer.objects.exists())
+        for _ in range(2):
+            applied = self.client.post(self.import_url, {**confirmation, "file": upload(content)})
+            self.assertEqual(applied.status_code, 302)
+        customer = Customer.objects.get()
+        self.assertEqual(customer.name, "Estúdio A")
+        self.assertEqual(customer.phone, "+5582999990001")
+        self.assertIsNone(customer.cnpj)
+        self.assertFalse(customer.contact_permissions.exists())
+        self.assertFalse(Delivery.objects.exists())
+
     def test_import_requires_csrf(self):
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.user)
@@ -80,4 +119,28 @@ class AdminTests(TestCase):
         self.assertContains(response, "Identidade profissional ainda não conferida", html=False)
         self.assertContains(response, "&lt;script&gt;teste&lt;/script&gt;")
         self.assertContains(response, "instagram.com/maismulhercosmeticos_br/")
+        self.assertEqual(Delivery.objects.count(), 0)
+
+    def test_campaign_simulation_summarizes_primary_block_reasons(self):
+        for name in ("Salão A", "Salão B"):
+            Customer.objects.create(name=name, city="Maceió")
+        Customer.objects.create(name="Salão C", city="Maceió", blocked=True)
+        Customer.objects.create(name="Fora da campanha", city="Recife", state="PE")
+        eligible = Customer.objects.create(
+            name="Salão elegível", city="Maceió", phone="+5582999990002", identity_verified=True,
+        )
+        ContactPermission.objects.create(
+            customer=eligible, destination=eligible.phone, allowed=True, source="Teste",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.preview_url)
+
+        self.assertContains(response, "Contatos bloqueados por motivo principal")
+        self.assertEqual(response.context["eligible_count"], 1)
+        self.assertEqual(len(response.context["rows"]), 4)
+        self.assertEqual(response.context["blocked_counts"], [
+            ("Telefone comercial não informado", 2),
+            ("Cliente solicitou interrupção / não contatar", 1),
+        ])
         self.assertEqual(Delivery.objects.count(), 0)

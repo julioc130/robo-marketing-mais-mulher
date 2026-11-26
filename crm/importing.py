@@ -104,7 +104,7 @@ def _validate_rows(rows):
     return result
 
 
-def _map_rows(records):
+def _mapped_records(records, aliases):
     try:
         headers = next(records)
     except StopIteration:
@@ -114,13 +114,12 @@ def _map_rows(records):
     keys = [_key(_text(value)) for value in headers]
     if set(keys) & PROTECTED_HEADERS:
         raise ValidationError("Identidade conferida, bloqueios e permissões não podem ser importados. Registre-os no painel.")
-    fields = [ALIASES.get(key) for key in keys]
+    fields = [aliases.get(key) for key in keys]
     mapped = [field for field in fields if field]
     if "name" not in mapped or "city" not in mapped:
         raise ValidationError("O cabeçalho deve incluir nome e cidade.")
     if len(mapped) != len(set(mapped)):
         raise ValidationError("Há duas colunas correspondentes ao mesmo campo. Mantenha apenas uma.")
-    rows = []
     for line, values in enumerate(records, start=2):
         if line > MAX_ROWS + 1:
             raise ValidationError(f"O arquivo excede {MAX_ROWS} linhas de dados.")
@@ -128,11 +127,14 @@ def _map_rows(records):
             raise ValidationError(f"Registro {line}: há mais valores que colunas no cabeçalho.")
         if not any(_text(value) for value in values):
             continue
-        rows.append({fields[i]: _text(value) for i, value in enumerate(values) if fields[i]})
-    return _validate_rows(rows)
+        yield line, {fields[i]: _text(value) for i, value in enumerate(values) if fields[i]}
 
 
-def read_rows(uploaded_file):
+def _map_rows(records):
+    return _validate_rows([row for _, row in _mapped_records(records, ALIASES)])
+
+
+def read_rows(uploaded_file, *, mapper=_map_rows):
     """Lê CSV UTF-8 ou a primeira aba de XLSX; não grava no banco."""
     name = str(getattr(uploaded_file, "name", ""))
     suffix = Path(name).suffix.lower()
@@ -148,8 +150,8 @@ def read_rows(uploaded_file):
                 dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;")
             except csv.Error:
                 delimiter = ";" if text.partition("\n")[0].count(";") > text.partition("\n")[0].count(",") else ","
-                return _map_rows(iter(csv.reader(io.StringIO(text), delimiter=delimiter)))
-            return _map_rows(iter(csv.reader(io.StringIO(text), dialect=dialect)))
+                return mapper(iter(csv.reader(io.StringIO(text), delimiter=delimiter)))
+            return mapper(iter(csv.reader(io.StringIO(text), dialect=dialect)))
         except UnicodeError:
             raise ValidationError("CSV deve estar em UTF-8. Salve como CSV UTF-8 e tente novamente.") from None
         except csv.Error:
@@ -173,7 +175,7 @@ def read_rows(uploaded_file):
                     raise ValidationError("Fórmulas não são aceitas nas células importadas. Use uma cópia com valores fixos.")
                 yield [cell.value for cell in cells]
 
-        return _map_rows(iter(records()))
+        return mapper(iter(records()))
     except ValidationError:
         raise
     except (BadZipFile, KeyError, ValueError, IndexError, OSError, RuntimeError, TypeError, ParseError, DefusedXmlException, InvalidFileException, ZlibError):
@@ -218,7 +220,7 @@ def _find_customer(row, customers, fingerprints, fingerprint, line):
     return matches[0] if matches else None
 
 
-def _process(rows, source, apply):
+def _process(rows, source, apply, line_numbers=None):
     rows = _validate_rows(rows)
     source = _source_name(source)
     query = Customer.objects.order_by("pk")
@@ -233,7 +235,8 @@ def _process(rows, source, apply):
     }
     preview = []
     counts = dict(created=0, updated=0, unchanged=0, conflicts=0)
-    for line, values in enumerate(rows, start=2):
+    numbered_rows = enumerate(rows, start=2) if line_numbers is None else zip(line_numbers, rows, strict=True)
+    for line, values in numbered_rows:
         fingerprint = _fingerprint(values)
         customer = _find_customer(values, customers, fingerprints, fingerprint, line)
         conflicts = []
@@ -268,12 +271,12 @@ def _process(rows, source, apply):
     return preview, counts
 
 
-def preview_rows(rows, source="Planilha"):
+def preview_rows(rows, source="Planilha", *, line_numbers=None):
     """Simula a resolução dos cadastros; a importação confere o banco novamente."""
-    return _process(rows, source, apply=False)[0]
+    return _process(rows, source, apply=False, line_numbers=line_numbers)[0]
 
 
 @transaction.atomic
-def import_rows(rows, source):
+def import_rows(rows, source, *, line_numbers=None):
     """Importa um lote inteiro ou desfaz todas as alterações em caso de erro."""
-    return _process(rows, source, apply=True)[1]
+    return _process(rows, source, apply=True, line_numbers=line_numbers)[1]

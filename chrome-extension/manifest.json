@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Mais Mulher | Salvar prospecto",
+  "version": "0.1.0",
+  "description": "Abra um cadastro no painel a partir da página comercial que você está visitando.",
+  "permissions": ["activeTab", "storage"],
+  "action": { "default_popup": "popup.html" }
+}

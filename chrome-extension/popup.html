@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Salvar prospecto</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <h1>Salvar prospecto</h1>
+    <form id="prospect">
+      <label>Endereço do painel <input id="panel" type="url" required></label>
+      <label>Nome comercial <input name="name" maxlength="200" required></label>
+      <label>Razão social <input name="legal_name" maxlength="200"></label>
+      <div class="pair">
+        <label>Município <input name="city" maxlength="120" required></label>
+        <label>UF <input name="state" value="AL" maxlength="2" pattern="[A-Za-z]{2}" required></label>
+      </div>
+      <div class="pair">
+        <label>CNPJ <input name="cnpj" maxlength="32"></label>
+        <label>WhatsApp comercial <input name="phone" type="tel" maxlength="32"></label>
+      </div>
+      <label>Link da fonte <input id="source" type="url"></label>
+      <label class="check"><input id="official" type="checkbox"> A fonte é o site oficial do salão</label>
+      <button type="submit">Conferir no painel</button>
+      <p id="status" role="status"></p>
+    </form>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

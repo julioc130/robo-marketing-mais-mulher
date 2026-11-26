@@ -1,6 +1,17 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
 <p><strong>{{ eligible_count }}</strong> contato(s) elegível(is) de {{ rows|length }} encontrado(s) pelos filtros. Esta página não envia mensagens.</p>
+{% if blocked_counts %}
+<table>
+  <caption>Contatos bloqueados por motivo principal</caption>
+  <thead><tr><th scope="col">Motivo</th><th scope="col">Contatos</th></tr></thead>
+  <tbody>
+    {% for reason, count in blocked_counts %}
+    <tr><th scope="row">{{ reason }}</th><td>{{ count }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 <p>O texto é uma simulação cadastrada pela equipe; confira a correspondência com o modelo aprovado na Meta antes de ativar a campanha.</p>
 {% if can_prepare %}
 <form method="post">{% csrf_token %}<button type="submit">Preparar envios elegíveis sem enviar</button></form>

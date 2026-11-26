@@ -1,0 +1,14 @@
+:root { font: 14px system-ui, sans-serif; color: #261e29; background: #fbf7fa; }
+body { margin: 0; width: 390px; }
+main { padding: 18px; }
+h1 { margin: 0 0 14px; font-size: 21px; }
+form, label { display: grid; gap: 5px; }
+form { gap: 10px; }
+label { font-weight: 600; }
+input, button { box-sizing: border-box; font: inherit; }
+input:not([type=checkbox]) { width: 100%; padding: 7px; border: 1px solid #bcaeb9; border-radius: 5px; background: #fff; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.check { display: flex; align-items: center; font-weight: 400; }
+button { border: 0; border-radius: 5px; padding: 9px; background: #772450; color: white; font-weight: 700; cursor: pointer; }
+#status { margin: 0; color: #82244d; }
+#status:empty { display: none; }
