@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from crm.models import Campaign, Customer, Delivery
+from crm.models import Campaign, ContactPermission, Customer, Delivery
 
 
 def upload(content=None):
@@ -119,4 +119,28 @@ class AdminTests(TestCase):
         self.assertContains(response, "Identidade profissional ainda não conferida", html=False)
         self.assertContains(response, "&lt;script&gt;teste&lt;/script&gt;")
         self.assertContains(response, "instagram.com/maismulhercosmeticos_br/")
+        self.assertEqual(Delivery.objects.count(), 0)
+
+    def test_campaign_simulation_summarizes_primary_block_reasons(self):
+        for name in ("Salão A", "Salão B"):
+            Customer.objects.create(name=name, city="Maceió")
+        Customer.objects.create(name="Salão C", city="Maceió", blocked=True)
+        Customer.objects.create(name="Fora da campanha", city="Recife", state="PE")
+        eligible = Customer.objects.create(
+            name="Salão elegível", city="Maceió", phone="+5582999990002", identity_verified=True,
+        )
+        ContactPermission.objects.create(
+            customer=eligible, destination=eligible.phone, allowed=True, source="Teste",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.preview_url)
+
+        self.assertContains(response, "Contatos bloqueados por motivo principal")
+        self.assertEqual(response.context["eligible_count"], 1)
+        self.assertEqual(len(response.context["rows"]), 4)
+        self.assertEqual(response.context["blocked_counts"], [
+            ("Telefone comercial não informado", 2),
+            ("Cliente solicitou interrupção / não contatar", 1),
+        ])
         self.assertEqual(Delivery.objects.count(), 0)

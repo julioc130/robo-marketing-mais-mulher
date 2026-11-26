@@ -1,4 +1,5 @@
 import hashlib
+from collections import Counter
 
 from django.contrib import admin, messages
 from django.core import signing
@@ -146,6 +147,7 @@ class CampaignAdmin(admin.ModelAdmin):
                 self.message_user(request, f"{count} envio(s) preparado(s). Nenhuma mensagem foi enviada.", messages.SUCCESS)
             return HttpResponseRedirect(request.path)
         rows = preview_campaign(campaign)
+        blocked_counts = Counter(row["reason"] for row in rows if not row["eligible"])
         return TemplateResponse(request, "admin/crm/campaign/preview.html", {
             **self.admin_site.each_context(request),
             "title": f"Simulação: {campaign.name}",
@@ -153,6 +155,7 @@ class CampaignAdmin(admin.ModelAdmin):
             "campaign": campaign,
             "rows": rows,
             "eligible_count": sum(row["eligible"] for row in rows),
+            "blocked_counts": blocked_counts.most_common(),
             "can_prepare": self.has_change_permission(request, campaign) and request.user.has_perm("crm.add_delivery"),
         })
 
