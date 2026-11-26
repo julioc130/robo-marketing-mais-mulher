@@ -1,0 +1,31 @@
+{% extends "crm/workspace.html" %}
+{% block title %}Enviar mensagem{% endblock %}
+{% block area %}Mensagens{% endblock %}
+{% block content %}
+<header class="intro"><h1>Enviar mensagem<span>.</span></h1><p>Confira os dados antes de enviar a campanha {{ delivery.campaign }}.</p></header>
+<div class="overview">
+<section class="panel operation-panel">
+  <h2>Destinatário</h2>
+  <dl class="connection-details">
+    <div><dt>Salão</dt><dd>{{ delivery.customer }}</dd></div>
+    <div><dt>Número de destino</dt><dd>{{ delivery.destination }}</dd></div>
+    <div><dt>Número comercial informado</dt><dd>{{ sender_number|default:"A configurar" }}</dd></div>
+    <div><dt>ID do remetente na Meta</dt><dd>{{ phone_number_id|default:"A configurar" }}</dd></div>
+    <div><dt>Modelo aprovado na Meta</dt><dd>{{ delivery.template_name|default:"A configurar" }}</dd></div>
+  </dl>
+  {% if ready %}
+  <form method="post" class="delivery-search">{% csrf_token %}<button class="primary" type="submit">Confirmar envio para {{ delivery.destination }}</button></form>
+  {% elif issue %}
+  <p class="notice info" role="status">{{ issue }}</p>
+  {% if user.is_superuser %}<a class="text-link" href="{% url 'whatsapp_settings' %}">Conferir conexão do WhatsApp →</a>{% endif %}
+  {% else %}
+  <p class="notice info" role="status">O envio exige uma mensagem preparada e uma campanha ativa com modelo aprovado.</p>
+  {% endif %}
+  <a class="text-link" href="{% url 'admin:crm_delivery_changelist' %}">Voltar à fila</a>
+</section>
+<section class="panel operation-panel">
+  <h2>Prévia da mensagem</h2>
+  <div class="chat"><div class="chat-body"><p class="bubble">{{ delivery.preview_text }}</p></div></div>
+</section>
+</div>
+{% endblock %}

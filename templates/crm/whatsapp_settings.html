@@ -1,0 +1,28 @@
+{% extends "crm/workspace.html" %}
+{% block title %}Configurar WhatsApp{% endblock %}
+{% block area %}Configuração{% endblock %}
+{% block content %}
+<header class="intro"><h1>Configurar WhatsApp<span>.</span></h1><p>Confira o número comercial que envia as mensagens do robô.</p></header>
+<div class="overview">
+  <section class="panel operation-panel">
+    <h2>Conexão do remetente</h2>
+    <p class="notice info" role="status">{% if issue %}{{ issue }}{% else %}Configuração local preenchida. A Meta confirma a conexão na tentativa de envio.{% endif %}</p>
+    <dl class="connection-details">
+      <div><dt>Número comercial informado</dt><dd>{{ sender_number|default:"A configurar" }}</dd></div>
+      <div><dt>ID do número na Meta</dt><dd>{{ phone_number_id|default:"A configurar" }}</dd></div>
+      <div><dt>Token de acesso</dt><dd>{{ has_token|yesno:"Informado,Pendente" }}</dd></div>
+      <div><dt>Credenciais do webhook</dt><dd>{{ has_webhook|yesno:"Informadas,Pendentes" }}</dd></div>
+      <div><dt>Envio real</dt><dd>{{ send_enabled|yesno:"Ativado,Desativado" }}</dd></div>
+    </dl>
+  </section>
+  <section class="panel operation-panel">
+    <h2>Conectar o número comercial</h2>
+    <ol>
+      <li>Cadastre o número na conta comercial da Meta e copie o ID do número de telefone.</li>
+      <li>No ambiente do servidor, defina <code>WHATSAPP_PHONE_NUMBER_ID</code> e <code>WHATSAPP_DISPLAY_NUMBER</code>. O ID seleciona o remetente.</li>
+      <li>Preencha <code>WHATSAPP_ACCESS_TOKEN</code>, <code>WHATSAPP_APP_SECRET</code> e <code>WHATSAPP_VERIFY_TOKEN</code> no servidor. Defina <code>WHATSAPP_ENABLE_SEND=1</code> e reinicie o serviço.</li>
+      <li>Use uma campanha ativa com modelo aprovado. Rode o robô e escolha um contato autorizado na fila.</li>
+    </ol>
+  </section>
+</div>
+{% endblock %}

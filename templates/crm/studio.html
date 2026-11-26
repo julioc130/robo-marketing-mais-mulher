@@ -1,0 +1,111 @@
+{% extends "crm/workspace.html" %}
+{% block content %}
+    <section class="intro" aria-labelledby="studio-title">
+      <h1 id="studio-title">Estúdio de campanhas<span>.</span></h1>
+      <p>Escolha a campanha e clique em Rodar robô para preparar as mensagens de WhatsApp.</p>
+    </section>
+
+    <div class="overview">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-art" aria-hidden="true"><div class="orbit"></div><span class="spark">✦</span><span class="spark-small">✧</span><span class="spark-tiny">✦</span></div>
+        <span class="hero-label"><span aria-hidden="true">✦</span> Automação comercial</span>
+        <h2 id="hero-title">Do salão à<br>mensagem certa.</h2>
+        <p>O robô cruza os filtros da campanha com a base de salões, confere as autorizações e personaliza a mensagem.</p>
+      </section>
+      <section class="panel run-panel" aria-labelledby="run-title">
+        <h2 id="run-title">Selecionar campanha</h2>
+        {% if form.fields.campaign.queryset.exists %}
+        <form class="run-form" method="{% if can_prepare %}post{% else %}get{% endif %}" action="{% url 'campaign_studio' %}#resultados">
+          {% if can_prepare %}{% csrf_token %}{% endif %}
+          <label for="{{ form.campaign.id_for_label }}">{{ form.campaign.label }}</label>
+          {{ form.campaign }}
+          {{ form.campaign.errors }}
+          {% if campaign %}
+          <ul class="criteria" aria-label="Filtros da campanha">
+            <li>{{ campaign.city|default:"Todos os municípios" }} · {{ campaign.state }}</li>
+            {% if campaign.service_keyword %}<li>{{ campaign.service_keyword }}</li>{% endif %}
+            {% if campaign.relationship %}<li>{{ campaign.get_relationship_display }}</li>{% endif %}
+          </ul>
+          {% endif %}
+          <button type="submit" class="primary"><span>{% if can_prepare %}Rodar robô{% else %}Analisar público{% endif %}</span><span aria-hidden="true">→</span></button>
+          {% if can_prepare %}<p>Confere os salões e prepara a fila sem disparar mensagens.</p>{% endif %}
+        </form>
+        {% else %}
+        <p>Crie uma campanha para analisar sua base.</p>
+        {% if perms.crm.add_campaign %}<a class="primary" href="{% url 'admin:crm_campaign_add' %}">Criar campanha <span aria-hidden="true">→</span></a>{% endif %}
+        {% endif %}
+      </section>
+    </div>
+
+    {% if campaign %}
+    <section id="resultados" aria-labelledby="results-title">
+      <header class="section-header">
+        <div><h2 id="results-title">Resultado da análise</h2><p>{{ campaign.name }}</p></div>
+        <a class="text-link" href="{% url 'admin:crm_campaign_change' campaign.pk %}">Abrir campanha <span aria-hidden="true">↗</span></a>
+        {% if prepared_count and perms.crm.change_delivery %}<a class="text-link" href="{% url 'admin:crm_delivery_changelist' %}?campaign__id__exact={{ campaign.pk }}">Escolher destinatário <span aria-hidden="true">→</span></a>{% endif %}
+      </header>
+
+      {% if messages %}
+      <div class="notices" role="status">
+        {% for message in messages %}<p class="notice {{ message.tags }}">{{ message }}</p>{% endfor %}
+      </div>
+      {% endif %}
+
+      <dl class="metrics">
+        <div><dt>No público</dt><dd>{{ rows|length }}</dd><span class="metric-icon violet" aria-hidden="true">≋</span></div>
+        <div><dt>Elegíveis</dt><dd>{{ eligible_count }}</dd><span class="metric-icon green" aria-hidden="true">✓</span></div>
+        <div><dt>Bloqueados</dt><dd>{{ blocked_count }}</dd><span class="metric-icon orange" aria-hidden="true">!</span></div>
+        <div><dt>Na fila</dt><dd>{{ prepared_count }}</dd><span class="metric-icon violet" aria-hidden="true">↗</span></div>
+      </dl>
+
+      <div class="result-grid">
+        <section class="panel contacts-panel" aria-labelledby="contacts-title">
+          <header class="panel-heading"><h3 id="contacts-title">Salões analisados</h3></header>
+          <div class="filters" role="group" aria-label="Filtrar por situação" hidden>
+            <button type="button" data-filter="all" aria-pressed="true">Todos</button>
+            <button type="button" data-filter="eligible" aria-pressed="false">Elegíveis</button>
+            <button type="button" data-filter="blocked" aria-pressed="false">Bloqueados</button>
+          </div>
+          <div class="contacts-table" tabindex="0" role="region" aria-label="Lista de salões">
+            <table>
+              <thead><tr><th scope="col">Salão</th><th scope="col">Resultado</th></tr></thead>
+              <tbody>
+                {% for row in rows %}
+                <tr data-result="{% if row.eligible %}eligible{% else %}blocked{% endif %}">
+                  <th scope="row"><strong>{{ row.customer.name }}</strong><small>{{ row.customer.city }} · {{ row.customer.state }}</small></th>
+                  <td>{% if row.eligible %}<span class="tag eligible">Elegível</span>{% else %}<span class="tag blocked">Bloqueado</span><small>{{ row.reason }}</small>{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="2">Nenhum salão corresponde aos filtros da campanha.</td></tr>
+                {% endfor %}
+                <tr id="filter-empty" hidden><td colspan="2">Nenhum salão nesta situação.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          {% if reasons %}
+          <details class="reason-summary"><summary>Resumo dos bloqueios</summary>
+            <dl>{% for reason, count in reasons %}<div><dt>{{ reason }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl>
+          </details>
+          {% endif %}
+        </section>
+
+        <section class="panel message-panel" aria-labelledby="message-title">
+          <header class="panel-heading"><h3 id="message-title">Prévia no WhatsApp</h3></header>
+          {% if first_contact %}
+          <div class="recipient-picker" hidden>
+            <label for="recipient">Ver mensagem para</label>
+            <select id="recipient">{% for contact in contacts %}<option value="{{ contact.id }}">{{ contact.name }}</option>{% endfor %}</select>
+          </div>
+          <div class="chat" aria-live="polite">
+            <div class="chat-header"><span class="chat-avatar" aria-hidden="true">M</span><div><strong>Mais Mulher Cosméticos</strong><small id="chat-recipient">Para {{ first_contact.name }}</small></div></div>
+            <div class="chat-body"><p class="bubble" id="chat-message">{{ first_contact.text }}</p></div>
+          </div>
+          {{ contacts|json_script:"studio-contacts" }}
+          {% else %}
+          <p class="empty-chat">A prévia aparece quando houver um salão elegível na campanha.</p>
+          {% endif %}
+        </section>
+      </div>
+    </section>
+    {% endif %}
+{% endblock %}

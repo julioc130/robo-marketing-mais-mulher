@@ -1,16 +1,27 @@
-{% extends "admin/base_site.html" %}
+{% extends "crm/workspace.html" %}
+{% block title %}Importar contatos{% endblock %}
+{% block area %}Importação{% endblock %}
 {% block content %}
-<p>A importação não concede autorização para mensagens e não confirma a identidade dos novos contatos.</p>
-<p>Campos: nome, cidade, uf, telefone, cnpj, email, instagram, site, servicos, relacionamento. Use <strong>prospect</strong>, <strong>current</strong> ou <strong>former</strong> em relacionamento.</p>
-<form method="post" enctype="multipart/form-data">
+<header class="intro"><h1>Importar contatos<span>.</span></h1><p>Adicione salões à base a partir de uma planilha CSV ou XLSX.</p></header>
+<div class="overview">
+<form class="panel operation-panel import-form" method="post" enctype="multipart/form-data">
+  <h2>{% if can_confirm %}Confirmar planilha{% else %}Selecionar planilha{% endif %}</h2>
   {% csrf_token %}
   {{ form.as_p }}
   {% if can_confirm %}
   <p>Confira a prévia abaixo. Para confirmar, selecione novamente o <strong>mesmo arquivo</strong>, mantenha as opções, marque a confirmação e envie. A prévia expira em 30 minutos.</p>
-  <button type="submit">Confirmar importação</button>
-  {% else %}<button type="submit">Gerar prévia sem gravar</button>{% endif %}
+  <button class="primary" type="submit">Confirmar importação</button>
+  {% else %}<button class="primary" type="submit">Conferir planilha</button>{% endif %}
 </form>
+<aside class="panel operation-panel">
+  <h2>Como funciona</h2>
+  <ol><li>Escolha a planilha.</li><li>Confira os contatos e as pendências na prévia.</li><li>Confirme a importação.</li></ol>
+  <p>Cadastros importados precisam de conferência de identidade e autorização antes de entrar em campanhas.</p>
+  <details><summary>Colunas aceitas</summary><p>Nome, cidade, UF, telefone, CNPJ, e-mail, Instagram, site, serviços e relacionamento (<code>prospect</code>, <code>current</code> ou <code>former</code>).</p></details>
+</aside>
+</div>
 {% if summary %}
+<section class="panel operation-panel review-panel">
 <h2>Respostas do Google Forms</h2>
 <p>{{ summary.total }} lidas · {{ summary.formatted }} com WhatsApp em formato válido · {{ summary.missing }} sem WhatsApp · {{ summary.invalid }} com WhatsApp inválido</p>
 <p>{{ summary.candidates }} seguem para a prévia do CRM, incluindo {{ summary.conflicts }} com divergências. {{ summary.held }} ficam fora da importação para revisão.</p>
@@ -19,12 +30,15 @@
   <thead><tr><th scope="col">Linha</th><th scope="col">Estúdio</th><th scope="col">Cidade</th><th scope="col">WhatsApp</th><th scope="col">Pendências</th></tr></thead>
   <tbody>{% for row in responses %}<tr><td>{{ row.line }}</td><td>{{ row.values.name }}</td><td>{{ row.values.city }}</td><td>{{ row.values.phone|default:row.phone_status }}</td><td>{{ row.issues|join:", "|default:"—" }}</td></tr>{% endfor %}</tbody>
 </table>
+</section>
 {% endif %}
 {% if rows is not None %}
+<section class="panel operation-panel review-panel">
 <h2>Prévia — {{ rows|length }} registro(s)</h2>
 <table><caption>Alterações propostas; divergências preservam os dados existentes.</caption>
   <thead><tr><th scope="col">Registro</th><th scope="col">Nome</th><th scope="col">Cidade</th><th scope="col">Ação</th><th scope="col">Divergências</th></tr></thead>
   <tbody>{% for row in rows %}<tr><td>{{ row.line }}</td><td>{{ row.name }}</td><td>{{ row.city }}</td><td>{{ row.action }}</td><td>{{ row.conflicts|join:", " }}</td></tr>{% endfor %}</tbody>
 </table>
+</section>
 {% endif %}
 {% endblock %}
