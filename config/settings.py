@@ -83,6 +83,7 @@ MAIS_MULHER_INSTAGRAM_URL = "https://www.instagram.com/maismulhercosmeticos_br/"
 MAIS_MULHER_STORE_URL = "https://www.maismulhercosmeticos.com.br/"
 WHATSAPP_ENABLE_SEND = os.environ.get("WHATSAPP_ENABLE_SEND", "0") == "1"
 WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+WHATSAPP_DISPLAY_NUMBER = os.environ.get("WHATSAPP_DISPLAY_NUMBER", "")
 WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
 WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")

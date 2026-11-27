@@ -6,6 +6,21 @@ Primeira versão em desenvolvimento desde 21/11/2026. A base Django/MySQL, o pai
 
 ## Implementação inicial — 21/11/2026
 
+### Demonstração local
+
+Com a pasta do projeto aberta no VS Code, execute `./start` no terminal Git Bash. Abra o **Estúdio de Campanhas** em `http://127.0.0.1:8769/painel/` e entre com o usuário `demo` e a senha `MaisMulher123`. Essa conta é exclusiva da demonstração local. Encerre com **Ctrl+C**.
+
+Em uma instalação nova no Windows, prepare o ambiente uma vez:
+
+```bash
+py -3.12 -m venv .venv
+./.venv/Scripts/python.exe -m pip install --require-hashes -r requirements-demo.txt
+```
+
+No macOS ou Linux, use `python3.12 -m venv .venv` e `./.venv/bin/python -m pip install --require-hashes -r requirements-demo.txt`. Também é possível executar diretamente pelo Python com `py start.py` no Windows ou `python3 start.py` no macOS ou Linux.
+
+A demonstração usa um banco temporário com salões fictícios, recria a fila a cada execução e mantém o envio pelo WhatsApp desativado. Para usar outra porta, execute `./start --port 8770`.
+
 ### O que já existe
 
 - Projeto Django com MySQL, InnoDB, Unicode completo (`utf8mb4`) e modo estrito.
@@ -108,8 +123,8 @@ python manage.py import_customers examples/clientes.csv --apply
 2. Confira a identidade profissional e os contatos. Um CNPJ preenchido não confirma automaticamente o negócio.
 3. Registre em **Permissões de contato** a autorização, o destino, a origem e o escopo. Importar ou comprar anteriormente não concede essa autorização.
 4. Crie uma campanha com filtros e texto. Variáveis aceitas: `{nome}`, `{cidade}`, `{loja}` e `{instagram}`.
-5. Abra **Simular campanha** para ver os motivos de bloqueio e a mensagem.
-6. Use **Preparar envios elegíveis sem enviar** para registrar as mensagens. Só entram contatos conferidos, com autorização vigente, sem bloqueio e sem telefone compartilhado por outro cadastro.
+5. Abra o **Estúdio de campanhas** em `/painel/`, selecione a campanha e clique em **Rodar robô**. O painel mostra o público analisado, os motivos de bloqueio, as mensagens personalizadas e quantas estão na fila.
+6. Confira o resultado. A fila recebe contatos conferidos, com autorização vigente, sem bloqueio e com telefone exclusivo. Use o procedimento abaixo para o disparo real.
 
 É possível editar e preparar novamente registros que ainda não tiveram tentativa. Registros enviados, em processamento ou incertos não são reaproveitados para outro envio. Para uma nova abordagem comercial, crie outra campanha respeitando a autorização e a frequência acordadas.
 

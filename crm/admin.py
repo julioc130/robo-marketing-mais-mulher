@@ -155,6 +155,7 @@ class CampaignAdmin(admin.ModelAdmin):
             "campaign": campaign,
             "rows": rows,
             "eligible_count": sum(row["eligible"] for row in rows),
+            "blocked_count": sum(blocked_counts.values()),
             "blocked_counts": blocked_counts.most_common(),
             "can_prepare": self.has_change_permission(request, campaign) and request.user.has_perm("crm.add_delivery"),
         })
@@ -162,6 +163,7 @@ class CampaignAdmin(admin.ModelAdmin):
 
 @admin.register(Delivery)
 class DeliveryAdmin(admin.ModelAdmin):
+    change_list_template = "admin/crm/delivery/change_list.html"
     list_display = ("campaign", "customer", "status", "created_at", "updated_at")
     list_filter = ("status", "campaign")
     search_fields = ("customer__name", "campaign__name", "provider_message_id")

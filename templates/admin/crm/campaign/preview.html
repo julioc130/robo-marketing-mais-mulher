@@ -1,23 +1,48 @@
 {% extends "admin/base_site.html" %}
+{% block content_title %}{% endblock %}
 {% block content %}
-<p><strong>{{ eligible_count }}</strong> contato(s) elegível(is) de {{ rows|length }} encontrado(s) pelos filtros. Esta página não envia mensagens.</p>
-{% if blocked_counts %}
-<table>
-  <caption>Contatos bloqueados por motivo principal</caption>
-  <thead><tr><th scope="col">Motivo</th><th scope="col">Contatos</th></tr></thead>
-  <tbody>
-    {% for reason, count in blocked_counts %}
-    <tr><th scope="row">{{ reason }}</th><td>{{ count }}</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% endif %}
-<p>O texto é uma simulação cadastrada pela equipe; confira a correspondência com o modelo aprovado na Meta antes de ativar a campanha.</p>
-{% if can_prepare %}
-<form method="post">{% csrf_token %}<button type="submit">Preparar envios elegíveis sem enviar</button></form>
-{% endif %}
-<table><caption>Destinatários, condições de contato e mensagem simulada</caption>
-  <thead><tr><th scope="col">Cliente</th><th scope="col">Cidade</th><th scope="col">Condição</th><th scope="col">Mensagem</th></tr></thead>
-  <tbody>{% for row in rows %}<tr><td>{{ row.customer.name }}</td><td>{{ row.customer.city }}</td><td>{{ row.reason }}</td><td style="white-space:pre-wrap">{{ row.text }}</td></tr>{% empty %}<tr><td colspan="4">Nenhum cliente corresponde aos filtros.</td></tr>{% endfor %}</tbody>
-</table>
+<section class="mm-campaign" aria-labelledby="campaign-title">
+  <header class="mm-campaign-header">
+    <div>
+      <p class="mm-eyebrow">Simulação de campanha</p>
+      <h1 id="campaign-title">{{ campaign.name }}</h1>
+      <p>{{ campaign.city|default:"Todos os municípios" }} · {{ campaign.state }}{% if campaign.service_keyword %} · {{ campaign.service_keyword }}{% endif %}</p>
+    </div>
+    <a class="mm-back" href="{% url 'admin:crm_campaign_change' campaign.pk %}">Ver campanha</a>
+  </header>
+  <dl class="mm-metrics">
+    <div><dt>Contatos encontrados</dt><dd>{{ rows|length }}</dd></div>
+    <div><dt>Elegíveis</dt><dd class="mm-positive">{{ eligible_count }}</dd></div>
+    <div><dt>Bloqueados</dt><dd class="mm-warning">{{ blocked_count }}</dd></div>
+  </dl>
+  {% if blocked_counts %}
+  <section class="mm-panel" aria-labelledby="blocked-title">
+    <h2 id="blocked-title">Contatos bloqueados por motivo principal</h2>
+    <dl class="mm-reasons">
+      {% for reason, count in blocked_counts %}<div><dt>{{ reason }}</dt><dd>{{ count }}</dd></div>{% endfor %}
+    </dl>
+  </section>
+  {% endif %}
+  <section class="mm-panel" aria-labelledby="recipients-title">
+    <div class="mm-action">
+      <div>
+        <h2 id="recipients-title">Destinatários e mensagem</h2>
+        <p>Confira a mensagem com o modelo aprovado na Meta antes de ativar a campanha.</p>
+      </div>
+      {% if can_prepare %}
+      <form method="post">{% csrf_token %}<button type="submit" class="mm-submit">Preparar envios elegíveis sem enviar</button></form>
+      {% endif %}
+    </div>
+    <div class="mm-table-scroll" tabindex="0" role="region" aria-label="Destinatários e mensagens simuladas">
+      <table class="mm-table">
+        <thead><tr><th scope="col">Cliente</th><th scope="col">Cidade</th><th scope="col">Condição</th><th scope="col">Mensagem simulada</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr><th scope="row">{{ row.customer.name }}</th><td>{{ row.customer.city }}</td><td><span class="mm-status {% if row.eligible %}mm-status-ready{% endif %}">{{ row.reason }}</span></td><td class="mm-message">{{ row.text }}</td></tr>
+          {% empty %}<tr><td colspan="4">Nenhum cliente corresponde aos filtros.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
 {% endblock %}

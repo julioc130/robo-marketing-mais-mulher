@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -e
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+if [[ -x .venv/Scripts/python.exe ]]; then
+    exec .venv/Scripts/python.exe start.py "$@"
+fi
+if [[ -x .venv/bin/python ]]; then
+    exec .venv/bin/python start.py "$@"
+fi
+if command -v py >/dev/null 2>&1; then
+    exec py -3.12 start.py "$@"
+fi
+if command -v python3 >/dev/null 2>&1; then
+    exec python3 start.py "$@"
+fi
+
+printf '%s\n' 'Python não encontrado. Instale o Python 3.12 e consulte a seção Demonstração local do README.' >&2
+exit 1

@@ -1,11 +1,20 @@
 {% extends "admin/base.html" %}
+{% load static %}
 {% block title %}{{ title }} | Mais Mulher{% endblock %}
-{% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}">Mais Mulher — clientes e campanhas</a></div>{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'crm/admin.css' %}">{% endblock %}
+{% block branding %}
+<div id="site-name" class="mm-brand">
+  <a href="{% url 'admin:index' %}"><span class="mm-mark" aria-hidden="true">M</span><span>Mais Mulher</span></a>
+</div>
+{% endblock %}
 {% block nav-global %}
 {% if user.is_active and user.is_staff %}
-<nav aria-label="Canais da Mais Mulher" style="display:flex;gap:1rem;padding:.5rem;flex-wrap:wrap">
-  <a href="{{ brand_instagram }}" target="_blank" rel="noopener noreferrer">Instagram da Mais Mulher</a>
-  <a href="{{ brand_store }}" target="_blank" rel="noopener noreferrer">Loja da Mais Mulher</a>
+<nav class="mm-brand-links" aria-label="Canais da Mais Mulher">
+  {% if perms.crm.view_customer %}{% if perms.crm.view_campaign or perms.crm.change_campaign %}
+  <a href="{% url 'campaign_studio' %}">Estúdio de campanhas</a>
+  {% endif %}{% endif %}
+  <a href="{{ brand_instagram }}" target="_blank" rel="noopener noreferrer">Instagram</a>
+  <a href="{{ brand_store }}" target="_blank" rel="noopener noreferrer">Loja</a>
 </nav>
 {% endif %}
 {% endblock %}

@@ -1,5 +1,43 @@
-{% extends "admin/change_list.html" %}
-{% block object-tools-items %}
-{% if has_add_permission and has_change_permission %}<li><a href="{% url 'admin:crm_customer_import' %}">Importar planilha</a></li>{% endif %}
-{{ block.super }}
+{% extends "crm/workspace.html" %}
+{% load admin_list %}
+{% block title %}Base de salões{% endblock %}
+{% block area %}Salões{% endblock %}
+{% block head %}{% if action_form %}{{ media.js }}{% endif %}{% endblock %}
+{% block content %}
+<header class="intro section-header">
+  <div><h1>Base de salões<span>.</span></h1><p>Consulte os cadastros e confira quais precisam de revisão.</p></div>
+  {% if has_add_permission %}<a class="primary add-salon" href="{% url 'admin:crm_customer_add' %}">Adicionar salão <span aria-hidden="true">+</span></a>{% endif %}
+</header>
+{% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+<section class="panel operation-panel">
+  <form method="get" class="delivery-search">
+    {% for key, value in cl.params.items %}{% if key != "q" and key != "p" %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+    <label for="salon-search">Buscar salão</label>
+    <input id="salon-search" name="q" value="{{ cl.query }}" placeholder="Nome, cidade ou CNPJ">
+    <button class="primary" type="submit">Buscar</button>
+    {% if cl.params %}<a class="text-link" href="{{ request.path }}">Limpar filtros</a>{% endif %}
+  </form>
+  <div class="delivery-filters">{% for spec in cl.filter_specs %}{% admin_list_filter cl spec %}{% endfor %}</div>
+  <form id="changelist-form" method="post">
+    {% csrf_token %}
+    {% if action_form and cl.result_count %}{% admin_actions %}{% endif %}
+    <div class="contacts-table" tabindex="0" role="region" aria-label="Salões cadastrados">
+      <table id="result_list">
+        <thead><tr>{% if action_form %}<th scope="col"><input type="checkbox" id="action-toggle" aria-label="Selecionar todos"></th>{% endif %}<th scope="col">Salão</th><th scope="col">Localização</th><th scope="col">Relacionamento</th><th scope="col">Identidade</th><th scope="col">Contato</th></tr></thead>
+        <tbody>
+          {% for salon in cl.result_list %}
+          <tr>
+            {% if action_form %}<td><input class="action-select" type="checkbox" name="_selected_action" value="{{ salon.pk }}" aria-label="Selecionar {{ salon.name }}"></td>{% endif %}
+            <th scope="row"><a class="text-link" href="{% url 'admin:crm_customer_change' salon.pk %}">{{ salon.name }}</a></th>
+            <td>{{ salon.city }} · {{ salon.state }}</td><td>{{ salon.get_relationship_display }}</td>
+            <td>{% if salon.identity_verified %}<span class="tag eligible">Conferida</span>{% else %}<span class="tag blocked">A conferir</span>{% endif %}</td>
+            <td>{% if salon.blocked %}<span class="tag blocked">Não contatar</span>{% else %}<span class="tag delivery-status">Sem bloqueio</span>{% endif %}</td>
+          </tr>
+          {% empty %}<tr><td colspan="{% if action_form %}6{% else %}5{% endif %}">Nenhum salão encontrado.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% pagination cl %}
+  </form>
+</section>
 {% endblock %}
