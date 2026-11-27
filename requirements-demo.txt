@@ -1,6 +1,8 @@
 # Dependências diretas e transitivas; hashes publicados pelo PyPI.
 # Instale com: python -m pip install --require-hashes -r requirements-demo.txt
 
+-r requirements-whatsapp-web.txt
+
 Django==5.2.19 \
     --hash=sha256:5965d974a5218a2b68a11dd1276434707f23886525c23f0598eccedaf4f4ca00 \
     --hash=sha256:ad03d8abc51dbff95ebf34b27123cf0c26a3b62db7ba0cd520783686362533d1

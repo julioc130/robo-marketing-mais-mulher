@@ -75,9 +75,24 @@ def _post_template(delivery):
         "messaging_product": "whatsapp", "recipient_type": "individual",
         "to": delivery.destination.removeprefix("+"), "type": "template", "template": template,
     }
-    url = f"https://graph.facebook.com/{settings.WHATSAPP_API_VERSION}/{settings.WHATSAPP_PHONE_NUMBER_ID}/messages"
+    return _post_message(payload, settings.WHATSAPP_PHONE_NUMBER_ID, settings.WHATSAPP_ACCESS_TOKEN)
+
+
+def send_test_template(destination, phone_number_id, access_token):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+", settings.WHATSAPP_API_VERSION):
+        return Delivery.Status.FAILED, None, "invalid_api_version"
+    payload = {
+        "messaging_product": "whatsapp", "recipient_type": "individual",
+        "to": destination.removeprefix("+"), "type": "template",
+        "template": {"name": "hello_world", "language": {"code": "en_US"}},
+    }
+    return _post_message(payload, phone_number_id, access_token, include_provider_code=True)
+
+
+def _post_message(payload, phone_number_id, access_token, *, include_provider_code=False):
+    url = f"https://graph.facebook.com/{settings.WHATSAPP_API_VERSION}/{phone_number_id}/messages"
     request = Request(url, data=json.dumps(payload).encode("utf-8"), method="POST", headers={
-        "Authorization": f"Bearer {settings.WHATSAPP_ACCESS_TOKEN}", "Content-Type": "application/json",
+        "Authorization": f"Bearer {access_token}", "Content-Type": "application/json",
     })
     try:
         opener = build_opener(ProxyHandler({}), NoRedirect())
@@ -92,8 +107,16 @@ def _post_template(delivery):
         return Delivery.Status.SENT, message_id, ""
     except HTTPError as exc:
         status = Delivery.Status.UNKNOWN if exc.code in {408, 429} or exc.code >= 500 else Delivery.Status.FAILED
-        exc.close()
-        return status, None, f"http_{exc.code}"
+        error = f"http_{exc.code}"
+        with exc:
+            if include_provider_code and status == Delivery.Status.FAILED:
+                try:
+                    code = json.loads(exc.read(65536))["error"]["code"]
+                    if type(code) is int and 0 <= code <= 99999999:
+                        error = f"meta_{code}"
+                except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
+                    pass
+        return status, None, error
     except (URLError, OSError, HTTPException):
         return Delivery.Status.UNKNOWN, None, "network_uncertain"
     except (ValueError, KeyError, IndexError, TypeError, UnicodeError):

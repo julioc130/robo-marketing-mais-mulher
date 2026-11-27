@@ -3,7 +3,15 @@
 {% block title %}Fila de mensagens{% endblock %}
 {% block area %}Mensagens{% endblock %}
 {% block content %}
-<header class="intro"><h1>Fila de mensagens<span>.</span></h1><p>Acompanhe as mensagens preparadas pelo robô e a situação de cada envio.</p></header>
+<header class="intro intro-with-action">
+  <div>
+    <h1>Fila de mensagens<span>.</span></h1>
+    <p>Acompanhe as mensagens preparadas pelo robô e a situação de cada envio.</p>
+  </div>
+  {% if perms.crm.change_delivery %}
+  <a class="primary" href="{% url 'whatsapp_test' %}">Testar WhatsApp <span aria-hidden="true">→</span></a>
+  {% endif %}
+</header>
 {% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
 <section class="panel operation-panel">
   <form class="delivery-search" method="get">

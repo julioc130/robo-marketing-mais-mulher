@@ -58,6 +58,8 @@ h1, h2, h3, p, dl { margin: 0; }
 .offline { display: inline-flex; gap: 7px; align-items: center; padding: 6px 10px; color: #5b4372; border: 1px solid #e4d9ee; border-radius: 99px; background: #fff; font-size: 11px; }
 .offline i { width: 7px; height: 7px; border-radius: 50%; background: #8652ab; }
 .intro { margin: 32px 0 23px; }
+.intro-with-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.intro-with-action .primary { width: auto; }
 .intro h1 { font-size: clamp(32px, 3.7vw, 51px); letter-spacing: -.058em; line-height: 1.04; }
 .intro h1 span { color: #8f55be; }
 .intro p { margin-top: 10px; color: var(--muted); font-size: 14px; }
@@ -187,7 +189,26 @@ tbody small { display: block; color: var(--muted); margin-top: 3px; font-size: 1
 .import-form .helptext { display: block; margin-top: 3px; font-size: 12px; }
 .import-form input[type="file"] { display: block; max-width: 100%; width: 100%; margin-top: 6px; border: 1px dashed #bda9d3; padding: 12px; border-radius: 10px; background: #f8f4fc; font: inherit; }
 .import-form input::file-selector-button { cursor: pointer; margin-right: 8px; border: 0; border-radius: 6px; background: #ece0f7; color: #53287d; padding: 6px 9px; font: inherit; font-weight: 650; }
-.import-form input[type="text"], .delivery-search input { font: inherit; padding: 8px 10px; border: 1px solid #dcd3e4; border-radius: 8px; max-width: 100%; }
+.import-form input[type="text"], .import-form input[type="password"], .import-form textarea, .delivery-search input { font: inherit; padding: 8px 10px; border: 1px solid #dcd3e4; border-radius: 8px; max-width: 100%; }
+.import-form input[type="password"] { width: 100%; margin-top: 5px; }
+.import-form textarea { display: block; width: 100%; margin-top: 5px; resize: vertical; }
+.operation-panel details > .import-form { margin-top: 12px; }
+.web-test-attachment { margin: 12px 0; padding: 12px; border-radius: 9px; background: var(--paper); overflow-wrap: anywhere; }
+.web-test-attachment button { border: 0; padding: 0; background: transparent; font-family: inherit; cursor: pointer; }
+.attachment-document, .attachment-image { display: block; width: 100%; margin: 8px 0 10px; border: 1px solid var(--border); border-radius: 7px; background: #fff; }
+.attachment-document { display: grid; place-items: start center; max-height: 60vh; overflow: auto; }
+.attachment-document canvas { display: block; max-width: 100%; height: auto; }
+.attachment-image { max-height: 58vh; object-fit: contain; }
+.attachment-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
+.attachment-pagination button { border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; background: #fff; color: var(--accent); }
+.attachment-pagination button:disabled { opacity: .45; cursor: default; }
+.attachment-handoff .notice { overflow-wrap: anywhere; }
+.attachment-handoff .copy-message { margin: 8px 0; }
+.copy-message { padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--accent); background: #f8f4fc; font-weight: 650; }
+.copy-message:hover { background: #f0e7fa; }
+@media (min-width: 621px) {
+  #whatsapp-web-test { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; }
+}
 .review-panel { margin-top: 16px; overflow: auto; }
 .review-panel caption { text-align: left; padding: 12px 0; font-size: 13px; color: var(--muted); }
 .delivery-search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -207,6 +228,8 @@ tbody small { display: block; color: var(--muted); margin-top: 3px; font-size: 1
 .connection-details dd { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .operation-panel .bubble { color: #1e322a; font-size: 13px; }
 .operation-panel .text-link { display: inline-block; margin: 9px 12px 0 0; }
+.whatsapp-web-settings { margin-bottom: 16px; }
+.whatsapp-api-settings[open] > summary { margin-bottom: 14px; }
 .intro:has(.add-salon) { flex-wrap: wrap; }
 #changelist-form .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
 #changelist-form .actions select { width: auto; }

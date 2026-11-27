@@ -1,0 +1,101 @@
+{% extends "crm/workspace.html" %}
+{% load static %}
+{% block title %}Teste no WhatsApp Web{% endblock %}
+{% block area %}WhatsApp{% endblock %}
+{% block head %}
+<script src="{% static 'crm/whatsapp_web_test.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<header class="intro">
+  {% if automatic %}
+  <h1>Enviar pelo WhatsApp Web<span>.</span></h1>
+  <p>Preencha o destino e envie a mensagem com o catálogo em um clique.</p>
+  {% else %}
+  <h1>Teste no WhatsApp Web<span>.</span></h1>
+  <p>Informe o destino, edite a mensagem e abra a conversa no WhatsApp.</p>
+  {% endif %}
+</header>
+<div class="overview" id="whatsapp-web-test">
+  <section class="panel operation-panel">
+    {% if whatsapp_url %}
+    <h2>Destino do teste</h2>
+    <p><strong>{{ number }}</strong></p>
+    <div class="queue-form">
+      <div class="attachment-handoff" data-attachment-handoff hidden>
+        <p class="notice info"><strong>Anexo pendente no WhatsApp</strong> · <span data-pending-filename></span></p>
+        <p>Antes de enviar, abra <strong data-pending-menu></strong> na conversa e selecione o arquivo acima.</p>
+        <button class="copy-message" type="button" data-copy-message>Copiar mensagem para legenda</button>
+        <p data-copy-status role="status" hidden></p>
+      </div>
+      <a class="primary" data-open-whatsapp href="{{ whatsapp_url }}" target="_blank" rel="noopener noreferrer">Abrir conversa no WhatsApp Web ↗</a>
+    </div>
+    <details>
+      <summary>Editar número, anexo ou mensagem</summary>
+    {% endif %}
+    <form method="post" class="import-form"{% if automatic %} enctype="multipart/form-data" data-whatsapp-send{% endif %}>
+      {% csrf_token %}
+      {% if automatic %}
+      <input type="hidden" name="ticket" value="{{ send_ticket }}">
+      {% elif not whatsapp_url %}
+      <h2>Preparar o teste</h2>
+      {% endif %}
+      <div>{{ form.phone.as_field_group }}</div>
+      <div id="whatsapp-test-attachment-field"{% if not automatic %} hidden{% endif %}>
+        <label for="whatsapp-test-attachment">Anexo (opcional)</label>
+        <input type="file" id="whatsapp-test-attachment" accept=".pdf,.jpg,.jpeg,.png,.webp" aria-describedby="whatsapp-test-attachment-help"{% if automatic %} name="attachment"{% endif %}>
+        <small id="whatsapp-test-attachment-help" class="helptext">PDF, JPG, PNG ou WebP{% if automatic %} de até 32 MB{% endif %}.</small>
+        <div class="notice error" id="whatsapp-test-attachment-error" role="alert" hidden>
+          Escolha um PDF ou uma imagem JPG, PNG ou WebP.
+          {% if automatic %}<button type="button" class="text-link" data-remove-attachment>Remover arquivo</button>{% endif %}
+        </div>
+      </div>
+      {% if automatic %}{{ form.attachment.errors }}{% endif %}
+      <div>{{ form.message.as_field_group }}</div>
+      {% if automatic %}
+      <button class="primary" type="submit">Enviar pelo WhatsApp</button>
+      <p class="notice info" data-send-status role="status" hidden>Abrindo o WhatsApp Web no Chrome. Se aparecer um QR Code, vincule sua conta e aguarde o resultado aqui.</p>
+      <p class="notice error" data-prepare-error role="alert" hidden>O painel perdeu a resposta. Confira a conversa antes de tentar novamente.</p>
+      {% if send_result %}<p class="notice {{ send_result.tone }}" data-send-result role="status" tabindex="-1">{{ send_result.notice }}</p>{% endif %}
+      <p>Use seu número ou um contato que autorizou a mensagem.</p>
+      {% else %}
+      <p class="notice error" data-prepare-error role="alert" hidden>Não foi possível preparar a mensagem. Tente novamente.</p>
+      <button class="primary" type="submit">{% if whatsapp_url %}Atualizar prévia{% else %}Preparar mensagem{% endif %} →</button>
+      {% if not whatsapp_url %}<p>Use seu número ou um contato que autorizou o teste.</p>{% endif %}
+      {% endif %}
+    </form>
+    {% if whatsapp_url %}</details>{% endif %}
+  </section>
+  <section class="panel operation-panel">
+    {% if automatic %}
+    <h2>Prévia</h2>
+    {% elif whatsapp_url %}
+    <h2>Prévia da mensagem</h2>
+    <div class="chat"><div class="chat-body"><p class="bubble" id="whatsapp-message-preview">{{ test_message }}</p></div></div>
+    {% else %}
+    <h2>Como enviar</h2>
+    {% endif %}
+    <div class="web-test-attachment" data-attachment-preview hidden>
+      <p><strong data-attachment-name></strong></p>
+      <div data-attachment-document aria-label="Prévia do PDF" hidden>
+        <p class="notice info" data-pdf-status role="status" hidden></p>
+        <div class="attachment-document" data-pdf-canvas hidden></div>
+        <div class="attachment-pagination" data-pdf-pagination role="group" aria-label="Páginas do PDF" hidden>
+          <button type="button" data-pdf-step="-1">Anterior</button>
+          <span data-pdf-count aria-live="polite"></span>
+          <button type="button" data-pdf-step="1">Próxima</button>
+        </div>
+      </div>
+      <img class="attachment-image" data-attachment-image alt="Imagem selecionada" hidden>
+      <a class="text-link" data-attachment-open target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a>
+      <a class="text-link" data-attachment-download download>Baixar arquivo</a>
+      <button class="text-link" data-remove-attachment type="button">Remover anexo</button>
+    </div>
+    {% if automatic %}
+    <div class="chat"><div class="chat-body"><p class="bubble" id="whatsapp-message-preview">{{ form.message.value|default_if_none:"" }}</p></div></div>
+    <p>O remetente é a conta vinculada ao WhatsApp Web aberto pelo painel. O QR Code costuma aparecer só na primeira vez.</p>
+    {% else %}
+    <p>O remetente é a conta conectada no WhatsApp Web. Se aparecer um QR Code, escaneie com o celular da conta que vai enviar. Confira a conversa e aperte <strong>Enviar</strong> no WhatsApp.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

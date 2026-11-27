@@ -25,6 +25,9 @@
       {% if perms.crm.view_delivery or perms.crm.change_delivery %}
       <a {% if request.resolver_match.url_name == "crm_delivery_changelist" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_delivery_changelist' %}"><span aria-hidden="true">≡</span> Fila de mensagens</a>
       {% endif %}
+      {% if perms.crm.change_delivery %}
+      <a {% if request.resolver_match.url_name == "whatsapp_test" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_test' %}"><span aria-hidden="true">✉</span> Testar WhatsApp</a>
+      {% endif %}
     </nav>
     {% if user.is_superuser %}
     <nav class="navigation" aria-label="Configuração">
@@ -37,7 +40,7 @@
   <main class="workspace">
     <header class="topbar">
       <span>Operação comercial <span class="separator" aria-hidden="true">/</span> {% block area %}Campanhas{% endblock %}</span>
-      {% if send_enabled == False %}<span class="offline"><i aria-hidden="true"></i> {% if demo_mode %}Demonstração · {% endif %}Envios desativados</span>{% endif %}
+      {% if send_enabled == False %}<span class="offline"><i aria-hidden="true"></i> {% if demo_mode %}Demonstração · Envios de campanha desativados{% else %}Envios desativados{% endif %}</span>{% endif %}
     </header>
 
     {% block content %}{% endblock %}

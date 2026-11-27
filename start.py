@@ -94,6 +94,7 @@ def main():
     settings.WHATSAPP_APP_SECRET = ""
     settings.WHATSAPP_VERIFY_TOKEN = ""
     settings.CAMPAIGN_STUDIO_DEMO = True
+    settings.WHATSAPP_WEB_PROFILE_DIR = Path(__file__).resolve().parent / ".local" / "whatsapp-chrome"
 
     def configure_sqlite(sender, connection, **kwargs):
         connection.connection.create_collation("utf8mb4_bin", lambda left, right: (left > right) - (left < right))

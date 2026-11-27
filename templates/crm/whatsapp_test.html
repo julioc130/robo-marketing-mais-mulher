@@ -1,0 +1,50 @@
+{% extends "crm/workspace.html" %}
+{% block title %}Testar pela API da Meta{% endblock %}
+{% block area %}WhatsApp{% endblock %}
+{% block content %}
+<header class="intro">
+  <h1>Testar pela API da Meta<span>.</span></h1>
+  <p>Envie uma única mensagem com o número de teste da Meta e acompanhe o resultado aqui.</p>
+</header>
+<div class="overview">
+  <section class="panel operation-panel">
+    {% if notice %}
+    {% if not send_form %}<h2>Resultado do teste</h2>{% endif %}
+    <p class="notice info" role="status">{{ notice }}</p>
+    {% if message_id %}<p>ID da mensagem: <code>{{ message_id }}</code></p>{% endif %}
+    {% if error %}<p>Código da tentativa: <code>{{ error }}</code></p>{% endif %}
+    {% endif %}
+    {% if notice and not send_form %}
+    {% if number %}<p>Destinatário: <strong>{{ number }}</strong></p>{% endif %}
+    <a class="text-link" href="{% url 'whatsapp_meta_test' %}">Começar outro teste →</a>
+    {% elif send_form %}
+    <form method="post" class="import-form" autocomplete="off">
+      {% csrf_token %}
+      <h2>Confirmar envio para {{ number }}</h2>
+      {% if send_form.errors %}<p class="notice error" role="alert">O teste ainda não foi enviado. Confira os campos abaixo.</p>{% endif %}
+      {{ send_form.as_p }}
+      <button type="submit" class="primary">Enviar mensagem de teste →</button>
+    </form>
+    <a class="text-link" href="{% url 'whatsapp_meta_test' %}">Alterar destinatário</a>
+    {% else %}
+    <form method="post" class="import-form">
+      {% csrf_token %}
+      <h2>Destino do teste</h2>
+      {{ destination_form.as_p }}
+      <button type="submit" class="primary">Conferir destino →</button>
+    </form>
+    {% endif %}
+  </section>
+  <section class="panel operation-panel">
+    <h2>Onde encontrar o ID e o token</h2>
+    <ol>
+      <li>Abra seu aplicativo na Meta e entre em <strong>WhatsApp → Configuração da API</strong>.</li>
+      <li>Em <strong>De</strong>, selecione o número de teste e copie o <strong>Phone number ID</strong> exibido pela Meta.</li>
+      <li>Em <strong>Para</strong>, adicione e verifique o número que vai receber o teste. Use <strong>Gerar token de acesso</strong> e copie o token para este painel.</li>
+    </ol>
+    <p>O token é usado somente na tentativa e não é salvo pelo painel.</p>
+    <a class="text-link" href="https://business.facebook.com/business/loginpage/?next=https%3A%2F%2Fdevelopers.facebook.com%2Fapps%2F" target="_blank" rel="noopener noreferrer">Entrar na Meta para copiar os dados ↗</a>
+    <a class="text-link" href="https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started/" target="_blank" rel="noopener noreferrer">Ver guia da Meta ↗</a>
+  </section>
+</div>
+{% endblock %}

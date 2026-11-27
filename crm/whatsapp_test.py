@@ -1,0 +1,220 @@
+import re
+from threading import Lock
+from urllib.parse import urlencode
+from uuid import uuid4
+
+from django import forms
+from django.conf import settings
+from django.core import signing
+from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import render
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
+
+from .models import Delivery
+from .validation import normalize_phone
+from .whatsapp import send_test_template
+from .whatsapp_web import MAX_ATTACHMENT_BYTES, SendResult, attachment_mime, send_in_whatsapp_web
+
+
+TICKET_SALT = "whatsapp-test"
+TICKET_LIFETIME = 600
+WEB_TICKET_SALT = "whatsapp-web-send"
+WEB_TICKET_LIFETIME = 8 * 60 * 60
+web_send_lock = Lock()
+WEB_TEST_MESSAGE = "Olá! Esta é uma mensagem de teste da Mais Mulher Cosméticos."
+RESULT_MESSAGES = {
+    Delivery.Status.SENT: "A Meta aceitou a mensagem. Confira se ela chegou no WhatsApp do destinatário.",
+    Delivery.Status.FAILED: "A Meta rejeitou a tentativa. Confira o token, o ID e se o destino foi verificado na Meta.",
+    Delivery.Status.UNKNOWN: "Não foi possível confirmar a resposta. Confira o WhatsApp do destinatário antes de tentar de novo.",
+}
+PROVIDER_ERRORS = {
+    "meta_0": "A Meta não conseguiu autenticar o token. Gere um novo token temporário no aplicativo.",
+    "meta_100": "A Meta não conseguiu usar esse ID de remetente. Copie o Phone number ID do campo De, no mesmo aplicativo que gerou o token.",
+    "meta_190": "O token temporário foi recusado ou expirou. Gere um novo e cole no painel.",
+    "meta_131030": "O destinatário ainda não está na lista de teste da Meta. Adicione e verifique esse número no campo Para.",
+    "meta_132001": "O remetente não tem o modelo Hello World em inglês. Selecione o número de teste da Meta em De.",
+    "meta_133010": "O remetente ainda não está registrado para usar a API. Selecione o número de teste da Meta em De.",
+    "invalid_api_version": "A versão da API configurada no servidor é inválida.",
+}
+
+
+class DestinationForm(forms.Form):
+    phone = forms.CharField(label="Número de destino", max_length=30, widget=forms.TextInput(
+        attrs={"inputmode": "tel", "placeholder": "(82) 99999-9999", "autocomplete": "off"},
+    ))
+
+    def clean_phone(self):
+        return normalize_phone(self.cleaned_data["phone"])
+
+
+class AuthorizedDestinationForm(DestinationForm):
+    authorized = forms.BooleanField(label="Este é meu número ou tenho autorização para testá-lo.")
+
+
+class WhatsAppWebTestForm(DestinationForm):
+    message = forms.CharField(
+        label="Mensagem", initial=WEB_TEST_MESSAGE,
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+
+class WhatsAppWebSendForm(WhatsAppWebTestForm):
+    attachment = forms.FileField(required=False)
+
+    def clean_message(self):
+        return self.cleaned_data["message"].replace("\r\n", "\n").replace("\r", "\n")
+
+    def clean_attachment(self):
+        upload = self.cleaned_data["attachment"]
+        if upload is not None:
+            if upload.size > MAX_ATTACHMENT_BYTES:
+                raise forms.ValidationError("Escolha um arquivo de até 32 MB.")
+            if not attachment_mime(upload):
+                raise forms.ValidationError("O arquivo deve ser um PDF ou uma imagem JPG, PNG ou WebP válida.")
+        return upload
+
+
+def _send_web_test(request, profile, data):
+    try:
+        ticket = signing.loads(
+            request.POST.get("ticket", ""), salt=WEB_TICKET_SALT, max_age=WEB_TICKET_LIFETIME,
+        )
+        if ticket["user"] != request.user.pk:
+            raise signing.BadSignature
+    except signing.BadSignature:
+        return SendResult("error", "O formulário expirou. Confira os campos e clique em Enviar novamente.")
+
+    if not web_send_lock.acquire(blocking=False):
+        return SendResult("info", "Já existe um envio em andamento. Aguarde o resultado no painel.")
+    try:
+        if not cache.add(f"whatsapp-web-send:{ticket['nonce']}", True, WEB_TICKET_LIFETIME):
+            return SendResult("info", "Este envio já foi solicitado. Confira o WhatsApp antes de repetir.")
+        return send_in_whatsapp_web(profile, data["phone"], data["message"], data["attachment"])
+    finally:
+        web_send_lock.release()
+
+
+@sensitive_post_parameters("phone", "message", "ticket")
+@require_http_methods(["GET", "POST"])
+def whatsapp_web_test(request):
+    if not request.user.has_perm("crm.change_delivery"):
+        raise PermissionDenied
+    profile = None
+    if getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
+        profile = getattr(settings, "WHATSAPP_WEB_PROFILE_DIR", None)
+    data = request.POST.copy() if request.method == "POST" else None
+    if data is not None and not profile:
+        data.setdefault("message", WEB_TEST_MESSAGE)
+    form = WhatsAppWebSendForm(data, request.FILES) if profile else WhatsAppWebTestForm(data)
+    number = message = whatsapp_url = ""
+    send_result = None
+    if form.is_valid():
+        number = form.cleaned_data["phone"]
+        message = form.cleaned_data["message"]
+        if profile:
+            send_result = _send_web_test(request, profile, form.cleaned_data)
+        else:
+            params = urlencode({"phone": number.removeprefix("+"), "text": message})
+            whatsapp_url = f"https://web.whatsapp.com/send?{params}"
+    send_ticket = signing.dumps(
+        {"user": request.user.pk, "nonce": uuid4().hex}, salt=WEB_TICKET_SALT,
+    ) if profile else ""
+    return render(request, "crm/whatsapp_web_test.html", {
+        "form": form,
+        "number": number,
+        "test_message": message,
+        "whatsapp_url": whatsapp_url,
+        "automatic": bool(profile),
+        "send_ticket": send_ticket,
+        "send_result": send_result,
+    })
+
+
+class TestSendForm(forms.Form):
+    ticket = forms.CharField(widget=forms.HiddenInput, max_length=500)
+    phone_number_id = forms.CharField(
+        label="ID do telefone remetente na Meta", max_length=120,
+        help_text="Copie o Phone number ID que aparece no campo De, ou cole a URL graph.facebook.com terminada em /messages.",
+        widget=forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false", "placeholder": "Phone number ID"}),
+    )
+    access_token = forms.CharField(
+        label="Token temporário da Meta", max_length=4096,
+        help_text="Use o token gerado no mesmo aplicativo Meta que mostra o remetente.",
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+    )
+
+    def __init__(self, *args, destination, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.destination = destination
+
+    def clean_phone_number_id(self):
+        value = self.cleaned_data["phone_number_id"]
+        if value.casefold() == "demo":
+            raise forms.ValidationError("O campo foi preenchido com o login demo. Use o Phone number ID exibido em De, na Meta.")
+        match = re.fullmatch(
+            r"(?:(?:phone number id|id do número(?: de telefone)?)\s*:?\s*)?([0-9]{1,32})",
+            value, flags=re.IGNORECASE,
+        ) or re.fullmatch(r"https://graph\.facebook\.com/v[0-9]+\.[0-9]+/([0-9]{1,32})/messages/?", value)
+        if not match:
+            raise forms.ValidationError("Copie o ID numérico do remetente na Meta, ou a URL completa de envio fornecida pela Meta.")
+        phone_number_id = match[1]
+        destination = self.destination.removeprefix("+")
+        if phone_number_id in {destination, destination.removeprefix("55")}:
+            raise forms.ValidationError("Esse é o telefone de destino. Copie o Phone number ID do remetente no campo De da Meta.")
+        return phone_number_id
+
+    def clean_access_token(self):
+        token = re.sub(r"^(?:Authorization:\s*)?Bearer\s+", "", self.cleaned_data["access_token"], flags=re.IGNORECASE)
+        if not re.fullmatch(r"[\x21-\x7e]+", token):
+            raise forms.ValidationError("Cole apenas o token temporário que a Meta gerou.")
+        return token
+
+
+def _confirmation(user_id, number):
+    ticket = signing.dumps({"user": user_id, "number": number, "nonce": uuid4().hex}, salt=TICKET_SALT)
+    return TestSendForm(destination=number, initial={"ticket": ticket})
+
+
+@sensitive_post_parameters("access_token")
+@require_http_methods(["GET", "POST"])
+def whatsapp_meta_test(request):
+    # The temporary-credentials test belongs to the single-process loopback demo.
+    if not request.user.is_superuser or not getattr(settings, "CAMPAIGN_STUDIO_DEMO", False):
+        raise PermissionDenied
+    submitting = request.method == "POST"
+    sending = submitting and "ticket" in request.POST
+    context = {"destination_form": AuthorizedDestinationForm(request.POST if submitting and not sending else None)}
+    if sending:
+        try:
+            ticket = signing.loads(request.POST.get("ticket", ""), salt=TICKET_SALT, max_age=TICKET_LIFETIME)
+            if ticket["user"] != request.user.pk:
+                raise signing.BadSignature
+        except signing.BadSignature:
+            context["notice"] = "A confirmação expirou ou é inválida. Confira o destino novamente."
+            return render(request, "crm/whatsapp_test.html", context, status=400)
+        form = TestSendForm(request.POST, destination=ticket["number"])
+        context.update(number=ticket["number"], send_form=form)
+        key = f"whatsapp-test:{ticket['nonce']}"
+        if form.is_valid():
+            if cache.add(key, ("processing", None, ""), TICKET_LIFETIME):
+                result = send_test_template(
+                    ticket["number"], form.cleaned_data["phone_number_id"], form.cleaned_data["access_token"],
+                )
+                cache.set(key, result, TICKET_LIFETIME)
+            else:
+                result = cache.get(key, ("processing", None, ""))
+            status, message_id, error = result
+            context.update(
+                send_form=_confirmation(request.user.pk, ticket["number"]) if status == Delivery.Status.FAILED else None,
+                message_id=message_id, error=error,
+                notice=PROVIDER_ERRORS.get(error) or RESULT_MESSAGES.get(
+                    status, "Esta confirmação já foi usada. Confira o resultado antes de iniciar outro teste.",
+                ),
+            )
+    elif submitting and context["destination_form"].is_valid():
+        number = context["destination_form"].cleaned_data["phone"]
+        context.update(number=number, send_form=_confirmation(request.user.pk, number))
+
+    return render(request, "crm/whatsapp_test.html", context)

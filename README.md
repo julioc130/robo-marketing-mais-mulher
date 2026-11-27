@@ -19,7 +19,13 @@ py -3.12 -m venv .venv
 
 No macOS ou Linux, use `python3.12 -m venv .venv` e `./.venv/bin/python -m pip install --require-hashes -r requirements-demo.txt`. Também é possível executar diretamente pelo Python com `py start.py` no Windows ou `python3 start.py` no macOS ou Linux.
 
-A demonstração usa um banco temporário com salões fictícios, recria a fila a cada execução e mantém o envio pelo WhatsApp desativado. Para usar outra porta, execute `./start --port 8770`.
+A demonstração usa um banco temporário com salões fictícios, recria a fila a cada execução e mantém o envio de campanhas desativado. Para usar outra porta, execute `./start --port 8770`.
+
+Em **Testar WhatsApp**, informe o destino, escreva a mensagem e selecione um PDF ou uma imagem JPG, PNG ou WebP de até 32 MB se quiser. Confira a prévia e clique em **Enviar pelo WhatsApp**. O painel abre o Chrome, envia para esse número e mostra o resultado na tela. Na primeira vez, vincule a conta remetente pelo QR Code e aguarde o envio. O Chrome precisa estar instalado, e a sessão vinculada fica no perfil separado `.local/whatsapp-chrome` neste computador. O fluxo usa o WhatsApp Web com Playwright e funciona no painel local iniciado com `./start`. Em instalações existentes, rode o comando de instalação das dependências acima para incluir o Playwright.
+
+O teste pela API, com o modelo `hello_world`, fica em **Configurar WhatsApp → Integração pela API da Meta** na demonstração. A apresentação do token temporário e a verificação do destinatário ocorrem nesse fluxo.
+
+A prévia local de PDF usa [PDF.js 6.5.438](https://github.com/mozilla/pdf.js/releases/tag/v6.5.438). Os arquivos estáticos em `crm/static/crm/vendor/pdfjs/6.5.438/` vêm do pacote oficial `pdfjs-dist` e incluem as licenças da distribuição.
 
 ### O que já existe
 

@@ -30,7 +30,6 @@ SEND_RESULTS = {
     "skipped": "Esta mensagem já foi processada ou saiu da fila.",
 }
 
-
 @require_http_methods(["GET"])
 def whatsapp_settings(request):
     if not request.user.is_superuser:
@@ -43,6 +42,7 @@ def whatsapp_settings(request):
         "has_token": bool(settings.WHATSAPP_ACCESS_TOKEN.strip()),
         "has_webhook": bool(settings.WHATSAPP_APP_SECRET.strip() and settings.WHATSAPP_VERIFY_TOKEN.strip()),
         "send_enabled": settings.WHATSAPP_ENABLE_SEND,
+        "demo_mode": getattr(settings, "CAMPAIGN_STUDIO_DEMO", False),
     })
 
 

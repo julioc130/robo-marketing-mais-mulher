@@ -3,6 +3,7 @@
     <section class="intro" aria-labelledby="studio-title">
       <h1 id="studio-title">Estúdio de campanhas<span>.</span></h1>
       <p>Escolha a campanha e clique em Rodar robô para preparar as mensagens de WhatsApp.</p>
+      {% if perms.crm.change_delivery %}<a class="text-link" href="{% url 'whatsapp_test' %}">Testar pelo WhatsApp Web →</a>{% endif %}
     </section>
 
     <div class="overview">
