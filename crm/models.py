@@ -1,6 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from .validation import normalize_cnpj, normalize_phone, render_message
@@ -48,6 +48,19 @@ class Customer(models.Model):
         self.state = self.state.upper().strip()
         if errors:
             raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if not self.pk or (update_fields is not None and "phone" not in update_fields):
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using") or self._state.db
+        with transaction.atomic(using=using):
+            previous_phone = type(self).objects.using(using).select_for_update().filter(pk=self.pk).values_list("phone", flat=True).first()
+            if previous_phone is not None and previous_phone != self.phone:
+                self.whatsapp_user_id = ""
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {"whatsapp_user_id"}
+            return super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -189,6 +202,15 @@ class PendingStatus(models.Model):
     class Meta:
         verbose_name = "confirmação aguardando conciliação"
         verbose_name_plural = "confirmações aguardando conciliação"
+
+
+class ProcessedOptOut(models.Model):
+    provider_message_id = models.CharField("identificador do pedido no provedor", max_length=250, unique=True, db_collation="utf8mb4_bin")
+    processed_at = models.DateTimeField("processado em", default=timezone.now)
+
+    class Meta:
+        verbose_name = "pedido de interrupção processado"
+        verbose_name_plural = "pedidos de interrupção processados"
 
 
 class UnresolvedOptOut(models.Model):

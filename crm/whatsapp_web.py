@@ -51,21 +51,26 @@ def send_in_whatsapp_web(profile, number, message, attachment=None):
     except ImportError:
         return SendResult("error", "Instale as dependências da demonstração para abrir o WhatsApp Web pelo painel.")
 
+    playwright = context = None
     try:
-        with sync_playwright() as playwright:
-            context = playwright.chromium.launch_persistent_context(
-                profile, channel="chrome", headless=False, locale="pt-BR",
-                chromium_sandbox=True, accept_downloads=False, timeout=20_000,
-            )
-            try:
-                page = context.pages[0] if context.pages else context.new_page()
-                page.set_default_timeout(10_000)
-                return _send_from_page(page, number, message, attachment, Error)
-            finally:
-                with suppress(Error):
-                    context.close()
+        playwright = sync_playwright().start()
+        context = playwright.chromium.launch_persistent_context(
+            profile, channel="chrome", headless=False, locale="pt-BR",
+            chromium_sandbox=True, accept_downloads=False, timeout=20_000,
+        )
+        page = context.pages[0] if context.pages else context.new_page()
+        page.set_default_timeout(10_000)
+        return _send_from_page(page, number, message, attachment, Error)
     except (Error, OSError):
         return SendResult("error", "O Chrome não abriu o WhatsApp Web. Confira se o Chrome está instalado e tente novamente.")
+    finally:
+        # A limpeza não pode substituir o resultado nem uma exceção do envio.
+        if context is not None:
+            with suppress(Error, OSError):
+                context.close()
+        if playwright is not None:
+            with suppress(Error, OSError):
+                playwright.stop()
 
 
 def _send_from_page(page, number, message, attachment, browser_error):

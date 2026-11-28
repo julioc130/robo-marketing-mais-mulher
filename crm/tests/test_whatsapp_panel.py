@@ -60,6 +60,27 @@ class WhatsAppWebSendTest(TestCase):
             "message": "Olá!\nSegue o catálogo da Mais Mulher.",
         }
 
+    def test_initial_form_has_no_required_errors(self):
+        response = self.client.get(self.url)
+        form = response.context["form"]
+
+        self.assertFalse(form.is_bound)
+        self.assertFalse(form.errors)
+        self.assertNotContains(response, 'class="errorlist"')
+        self.assertContains(response, WEB_TEST_MESSAGE)
+
+    @patch("crm.whatsapp_test.send_in_whatsapp_web")
+    def test_empty_submission_shows_required_errors_without_sending(self, send):
+        response = self.client.post(self.url, {})
+        form = response.context["form"]
+
+        self.assertTrue(form.is_bound)
+        self.assertEqual(set(form.errors), {"phone", "message"})
+        for field in ("phone", "message"):
+            self.assertEqual(form.errors.as_data()[field][0].code, "required")
+        self.assertContains(response, 'aria-invalid="true"', count=2)
+        send.assert_not_called()
+
     @patch("crm.whatsapp_test.send_in_whatsapp_web")
     def test_one_submit_passes_the_pdf_and_message_to_the_browser(self, send):
         def sent(profile, phone, message, attachment):

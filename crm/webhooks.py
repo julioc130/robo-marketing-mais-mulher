@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from .models import ContactPermission, Customer, Delivery, PendingStatus, UnresolvedOptOut
+from .models import ContactPermission, Customer, Delivery, PendingStatus, ProcessedOptOut, UnresolvedOptOut
 from .validation import normalize_phone
 
 MAX_BODY_SIZE = 1024 * 1024
@@ -145,12 +145,21 @@ def _map_user_id(destination, user_id):
 def _apply_opt_out(message):
     destination = _phone(message.get("from"))
     user_id = _user_id(message.get("from_user_id"))
-    _map_user_id(destination, user_id)
     if not _opt_out(message):
+        _map_user_id(destination, user_id)
         return
     if not destination and not user_id:
         return
     with transaction.atomic():
+        message_id = message.get("id")
+        if _valid_message_id(message_id):
+            _, created = ProcessedOptOut.objects.get_or_create(provider_message_id=message_id)
+            if not created:
+                # Retoma somente uma resolução pendente; não reaplica o pedido antigo.
+                if user_id:
+                    transaction.on_commit(lambda: resolve_opt_out(user_id))
+                return
+        _map_user_id(destination, user_id)
         if destination:
             _block_identity(destination, user_id)
             if user_id:

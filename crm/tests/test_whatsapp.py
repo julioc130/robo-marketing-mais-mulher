@@ -1,20 +1,22 @@
 import hashlib
 import hmac
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from io import StringIO
+from threading import Barrier
 from urllib.error import HTTPError, URLError
 from unittest.mock import MagicMock, patch
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import DatabaseError, close_old_connections, connection, connections
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from crm.campaigns import prepare_campaign
-from crm.models import Campaign, ContactPermission, Customer, Delivery, PendingStatus, UnresolvedOptOut
-from crm.webhooks import _apply_status, reconcile_pending_statuses, webhook
+from crm.campaigns import eligibility_reason, prepare_campaign
+from crm.models import Campaign, ContactPermission, Customer, Delivery, PendingStatus, ProcessedOptOut, UnresolvedOptOut
+from crm.webhooks import _apply_opt_out, _apply_status, _block_identity, reconcile_pending_statuses, webhook
 from crm.whatsapp import NoRedirect, configuration_error, send_delivery
 
 
@@ -64,6 +66,12 @@ class WhatsAppTests(TestCase):
                 "/webhooks/whatsapp/", data=raw, content_type="application/json",
                 HTTP_X_HUB_SIGNATURE_256="sha256=" + (digest if signature else "0" * 64),
             ))
+
+    def reauthorize(self):
+        Customer.objects.filter(pk=self.customer.pk).update(blocked=False)
+        ContactPermission.objects.filter(pk=self.permission.pk).update(
+            allowed=True, revoked_at=None, recorded_at=timezone.now(),
+        )
 
     @patch("crm.whatsapp.build_opener")
     def test_send_template_and_never_repeat(self, build_opener):
@@ -283,6 +291,182 @@ class WhatsAppTests(TestCase):
         self.delivery.refresh_from_db()
         self.assertEqual(self.delivery.status, Delivery.Status.CANCELED)
 
+    def test_previous_identity_opt_out_does_not_block_changed_phone(self):
+        self.post(self.webhook_payload(messages=[{
+            "type": "text", "from": "5582999990001", "from_user_id": "US.previous",
+            "text": {"body": "Olá"},
+        }]))
+        self.customer.refresh_from_db()
+        self.customer.phone = "+5582999990002"
+        self.customer.full_clean()
+        self.customer.save()
+        self.assertEqual(self.customer.whatsapp_user_id, "")
+        self.assertTrue(self.customer.identity_verified)
+        self.assertEqual(eligibility_reason(self.customer), "permission_missing")
+
+        new_permission = ContactPermission.objects.create(
+            customer=self.customer, destination=self.customer.phone, allowed=True, source="Nova autorização sintética",
+        )
+        prepare_campaign(self.campaign.pk)
+        new_delivery = Delivery.objects.get(destination=self.customer.phone)
+
+        self.post(self.webhook_payload(messages=[{
+            "id": "wamid.synthetic.previous-phone", "type": "text", "from": "5582999990001",
+            "from_user_id": "US.previous", "text": {"body": "SAIR"},
+        }]))
+
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.delivery.refresh_from_db()
+        new_permission.refresh_from_db()
+        new_delivery.refresh_from_db()
+        self.assertFalse(self.customer.blocked)
+        self.assertTrue(new_permission.allowed)
+        self.assertEqual(new_delivery.status, Delivery.Status.PREPARED)
+        self.assertFalse(self.permission.allowed)
+        self.assertEqual(self.delivery.status, Delivery.Status.CANCELED)
+
+        self.post(self.webhook_payload(messages=[{
+            "type": "text", "from": "5582999990002", "from_user_id": "US.current", "text": {"body": "Olá"},
+        }]))
+        self.post(self.webhook_payload(messages=[{
+            "id": "wamid.synthetic.current-phone", "type": "text", "from_user_id": "US.current",
+            "text": {"body": "SAIR"},
+        }]))
+        self.customer.refresh_from_db()
+        self.assertTrue(self.customer.blocked)
+
+    def test_repeated_opt_out_preserves_new_authorization(self):
+        message = {
+            "id": "wamid.synthetic.OptOut", "type": "text",
+            "from": self.customer.phone.removeprefix("+"), "text": {"body": "SAIR"},
+        }
+        self.assertEqual(self.post(self.webhook_payload(messages=[message])).status_code, 200)
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.assertTrue(self.customer.blocked)
+        self.assertFalse(self.permission.allowed)
+
+        self.reauthorize()
+        prepare_campaign(self.campaign.pk)
+        self.delivery.refresh_from_db()
+        prepared_at = self.delivery.updated_at
+
+        self.assertEqual(self.post(self.webhook_payload(messages=[message])).status_code, 200)
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.delivery.refresh_from_db()
+        self.assertFalse(self.customer.blocked)
+        self.assertTrue(self.permission.allowed)
+        self.assertIsNone(self.permission.revoked_at)
+        self.assertEqual(self.delivery.status, Delivery.Status.PREPARED)
+        self.assertEqual(self.delivery.updated_at, prepared_at)
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+
+        # Outro ID, mesmo mudando somente a caixa, representa um pedido novo.
+        message = {**message, "id": message["id"].lower()}
+        self.assertEqual(self.post(self.webhook_payload(messages=[message])).status_code, 200)
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.delivery.refresh_from_db()
+        self.assertTrue(self.customer.blocked)
+        self.assertFalse(self.permission.allowed)
+        self.assertEqual(self.delivery.status, Delivery.Status.CANCELED)
+        self.assertEqual(ProcessedOptOut.objects.count(), 2)
+
+    def test_replayed_opt_out_does_not_restore_old_identity_mapping(self):
+        message = {
+            "id": "wamid.synthetic.identity", "type": "text", "from": "5582999990001",
+            "from_user_id": "US.old", "text": {"body": "SAIR"},
+        }
+        self.post(self.webhook_payload(messages=[message]))
+        self.post(self.webhook_payload(messages=[{
+            "type": "text", "from": "5582999990001", "from_user_id": "US.current", "text": {"body": "Olá"},
+        }]))
+        self.reauthorize()
+
+        self.post(self.webhook_payload(messages=[message]))
+
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.whatsapp_user_id, "US.current")
+        self.assertFalse(self.customer.blocked)
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+
+    def test_failed_opt_out_rolls_back_receipt_and_can_be_retried(self):
+        message = {
+            "id": "wamid.synthetic.rollback", "type": "text", "from": "5582999990001", "text": {"body": "SAIR"},
+        }
+        with patch("crm.webhooks._block_identity", side_effect=DatabaseError("Falha sintética")):
+            with self.assertRaises(DatabaseError):
+                self.post(self.webhook_payload(messages=[message]))
+        self.assertFalse(ProcessedOptOut.objects.exists())
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.delivery.refresh_from_db()
+        self.assertFalse(self.customer.blocked)
+        self.assertTrue(self.permission.allowed)
+        self.assertEqual(self.delivery.status, Delivery.Status.PREPARED)
+
+        self.assertEqual(self.post(self.webhook_payload(messages=[message])).status_code, 200)
+        self.customer.refresh_from_db()
+        self.assertTrue(self.customer.blocked)
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+
+    def test_bsuid_replay_does_not_recreate_a_resolved_request(self):
+        message = {
+            "id": "wamid.synthetic.bsuid", "type": "text", "from_user_id": "US.later.dedup", "text": {"body": "SAIR"},
+        }
+        self.post(self.webhook_payload(messages=[message]))
+        self.assertTrue(UnresolvedOptOut.objects.exists())
+        self.post(self.webhook_payload(statuses=[{
+            "id": "wamid.synthetic.mapping", "status": "sent", "recipient_id": "5582999990001",
+            "recipient_user_id": "US.later.dedup",
+        }]))
+        self.assertFalse(UnresolvedOptOut.objects.exists())
+        self.reauthorize()
+
+        self.post(self.webhook_payload(messages=[message]))
+
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.assertFalse(self.customer.blocked)
+        self.assertTrue(self.permission.allowed)
+        self.assertFalse(UnresolvedOptOut.objects.exists())
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+
+    def test_replay_recovers_a_failed_pending_resolution(self):
+        Customer.objects.filter(pk=self.customer.pk).update(whatsapp_user_id="US.recovery")
+        message = {
+            "id": "wamid.synthetic.recovery", "type": "text", "from_user_id": "US.recovery", "text": {"body": "SAIR"},
+        }
+        with patch("crm.webhooks.resolve_opt_out", side_effect=DatabaseError("Falha sintética após commit")):
+            with self.assertRaises(DatabaseError):
+                self.post(self.webhook_payload(messages=[message]))
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+        self.assertTrue(UnresolvedOptOut.objects.exists())
+
+        self.assertEqual(self.post(self.webhook_payload(messages=[message])).status_code, 200)
+        self.customer.refresh_from_db()
+        self.permission.refresh_from_db()
+        self.assertTrue(self.customer.blocked)
+        self.assertFalse(self.permission.allowed)
+        self.assertFalse(UnresolvedOptOut.objects.exists())
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+
+    def test_opt_out_without_valid_id_still_blocks_conservatively(self):
+        for message_id in (None, "", "bad\nid", "x" * 251):
+            with self.subTest(message_id=message_id):
+                self.reauthorize()
+                message = {"type": "text", "from": "5582999990001", "text": {"body": "SAIR"}}
+                if message_id is not None:
+                    message["id"] = message_id
+                self.assertEqual(self.post(self.webhook_payload(messages=[message])).status_code, 200)
+                self.customer.refresh_from_db()
+                self.permission.refresh_from_db()
+                self.assertTrue(self.customer.blocked)
+                self.assertFalse(self.permission.allowed)
+                self.assertFalse(ProcessedOptOut.objects.exists())
+
     @patch("crm.whatsapp.build_opener")
     def test_ordinary_message_is_not_saved_or_answered(self, build_opener):
         result = self.post(self.webhook_payload(messages=[{
@@ -399,6 +583,34 @@ class WhatsAppTransactionTests(TransactionTestCase):
         )
         prepare_campaign(campaign.pk)
         self.delivery = Delivery.objects.get(campaign=campaign)
+
+    def test_concurrent_replays_apply_opt_out_once(self):
+        ready = Barrier(2)
+        message = {
+            "id": "wamid.synthetic.concurrent", "type": "text",
+            "from": "5582999990001", "text": {"body": "SAIR"},
+        }
+
+        def receive():
+            close_old_connections()
+            try:
+                ready.wait(timeout=10)
+                _apply_opt_out(message)
+            finally:
+                connections.close_all()
+
+        with patch("crm.webhooks._block_identity", wraps=_block_identity) as block_identity:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(receive) for _ in range(2)]
+                for future in futures:
+                    future.result(timeout=30)
+            block_identity.assert_called_once()
+
+        self.assertEqual(ProcessedOptOut.objects.count(), 1)
+        self.delivery.refresh_from_db()
+        self.assertTrue(Customer.objects.get(pk=self.delivery.customer_id).blocked)
+        self.assertFalse(ContactPermission.objects.get(customer_id=self.delivery.customer_id).allowed)
+        self.assertEqual(self.delivery.status, Delivery.Status.CANCELED)
 
     def test_claim_commits_before_network(self):
         def fake_post(snapshot):

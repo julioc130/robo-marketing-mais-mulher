@@ -107,7 +107,7 @@ def whatsapp_web_test(request):
     data = request.POST.copy() if request.method == "POST" else None
     if data is not None and not profile:
         data.setdefault("message", WEB_TEST_MESSAGE)
-    form = WhatsAppWebSendForm(data, request.FILES) if profile else WhatsAppWebTestForm(data)
+    form = WhatsAppWebSendForm(data, request.FILES or None) if profile else WhatsAppWebTestForm(data)
     number = message = whatsapp_url = ""
     send_result = None
     if form.is_valid():

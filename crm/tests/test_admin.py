@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
+from django.templatetags.static import static
 from django.urls import reverse
 
 from crm.models import Campaign, ContactPermission, Customer, Delivery
@@ -29,6 +30,20 @@ class AdminTests(TestCase):
         self.client.force_login(self.staff)
         self.assertEqual(self.client.get(self.import_url).status_code, 403)
         self.assertEqual(self.client.get(self.preview_url).status_code, 403)
+
+    def test_salon_bulk_actions_load_translation_catalog_before_actions_script(self):
+        Customer.objects.create(name="Salão de teste", city="Maceió")
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("admin:crm_customer_changelist"))
+
+        catalog = f'src="{reverse("admin:jsi18n")}"'
+        actions = f'src="{static("admin/js/actions.js")}"'
+        self.assertContains(response, 'class="action-select"')
+        self.assertContains(response, catalog, count=1)
+        self.assertContains(response, actions)
+        content = response.content.decode()
+        self.assertLess(content.index(catalog), content.index(actions))
 
     def test_import_preview_does_not_write_and_apply_requires_matching_signed_preview(self):
         self.client.force_login(self.user)

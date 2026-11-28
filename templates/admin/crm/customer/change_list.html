@@ -2,7 +2,7 @@
 {% load admin_list %}
 {% block title %}Base de salões{% endblock %}
 {% block area %}Salões{% endblock %}
-{% block head %}{% if action_form %}{{ media.js }}{% endif %}{% endblock %}
+{% block head %}{% if action_form %}<script src="{% url 'admin:jsi18n' %}"></script>{{ media.js }}{% endif %}{% endblock %}
 {% block content %}
 <header class="intro section-header">
   <div><h1>Base de salões<span>.</span></h1><p>Consulte os cadastros e confira quais precisam de revisão.</p></div>
