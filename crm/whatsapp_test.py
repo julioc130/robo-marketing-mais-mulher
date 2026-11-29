@@ -1,17 +1,20 @@
 import re
+from functools import partial
 from threading import Lock
 from urllib.parse import urlencode
 from uuid import uuid4
 
 from django import forms
 from django.conf import settings
+from django.contrib import messages
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
+from .evolution import evolution_groups, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
 from .models import Delivery
 from .validation import normalize_phone
 from .whatsapp import send_test_template
@@ -76,7 +79,27 @@ class WhatsAppWebSendForm(WhatsAppWebTestForm):
         return upload
 
 
-def _send_web_test(request, profile, data):
+class EvolutionTestForm(WhatsAppWebSendForm):
+    message = forms.CharField(
+        label="Mensagem (opcional)", required=False, initial=WEB_TEST_MESSAGE,
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+    def clean_message(self):
+        return super().clean_message() or WEB_TEST_MESSAGE
+
+
+class EvolutionGroupIDForm(EvolutionTestForm):
+    phone = forms.RegexField(
+        regex=r"\A[0-9]{5,24}(?:-[0-9]{1,20})?@g\.us\Z", max_length=50,
+        label="ID do grupo", help_text="Use o identificador completo, como 120363000000000000@g.us.",
+    )
+
+    def clean_phone(self):
+        return self.cleaned_data["phone"]
+
+
+def _send_web_test(request, send, data):
     try:
         ticket = signing.loads(
             request.POST.get("ticket", ""), salt=WEB_TICKET_SALT, max_age=WEB_TICKET_LIFETIME,
@@ -91,7 +114,7 @@ def _send_web_test(request, profile, data):
     try:
         if not cache.add(f"whatsapp-web-send:{ticket['nonce']}", True, WEB_TICKET_LIFETIME):
             return SendResult("info", "Este envio já foi solicitado. Confira o WhatsApp antes de repetir.")
-        return send_in_whatsapp_web(profile, data["phone"], data["message"], data["attachment"])
+        return send(data["phone"], data["message"], data["attachment"])
     finally:
         web_send_lock.release()
 
@@ -102,34 +125,89 @@ def whatsapp_web_test(request):
     if not request.user.has_perm("crm.change_delivery"):
         raise PermissionDenied
     profile = None
+    evolution = False
     if getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
         profile = getattr(settings, "WHATSAPP_WEB_PROFILE_DIR", None)
+        evolution = settings.EVOLUTION_TEST_ENABLED
+    automatic = evolution or bool(profile)
+    group_link = evolution and local_evolution_url(settings.EVOLUTION_API_URL) and not settings.EVOLUTION_TEST_NUMBERS
+    groups_requested = evolution and request.GET.get("grupos") == "1"
+    manual_group = group_link and request.GET.get("grupos") == "id"
+    groups = evolution_groups() if groups_requested and not settings.EVOLUTION_TEST_NUMBERS else None
     data = request.POST.copy() if request.method == "POST" else None
-    if data is not None and not profile:
+    if data is not None and not automatic:
         data.setdefault("message", WEB_TEST_MESSAGE)
-    form = WhatsAppWebSendForm(data, request.FILES or None) if profile else WhatsAppWebTestForm(data)
+    if manual_group:
+        form = EvolutionGroupIDForm(data, request.FILES or None)
+    elif evolution:
+        form = EvolutionTestForm(data, request.FILES or None)
+        if groups_requested:
+            form.fields["phone"] = forms.ChoiceField(label="Grupo de destino", choices=[
+                ("", "Selecione um grupo"), *(groups or []),
+            ])
+            # A seleção já foi validada contra os grupos atuais da instância.
+            form.clean_phone = lambda: form.cleaned_data["phone"]
+    elif automatic:
+        form = WhatsAppWebSendForm(data, request.FILES or None)
+    else:
+        form = WhatsAppWebTestForm(data)
     number = message = whatsapp_url = ""
     send_result = None
     if form.is_valid():
         number = form.cleaned_data["phone"]
         message = form.cleaned_data["message"]
-        if profile:
-            send_result = _send_web_test(request, profile, form.cleaned_data)
+        if automatic:
+            send = send_evolution_test if evolution else partial(send_in_whatsapp_web, profile)
+            send_result = _send_web_test(request, send, form.cleaned_data)
         else:
             params = urlencode({"phone": number.removeprefix("+"), "text": message})
             whatsapp_url = f"https://web.whatsapp.com/send?{params}"
     send_ticket = signing.dumps(
         {"user": request.user.pk, "nonce": uuid4().hex}, salt=WEB_TICKET_SALT,
-    ) if profile else ""
+    ) if automatic else ""
     return render(request, "crm/whatsapp_web_test.html", {
         "form": form,
         "number": number,
         "test_message": message,
         "whatsapp_url": whatsapp_url,
-        "automatic": bool(profile),
+        "automatic": automatic,
+        "evolution": evolution,
+        "group_link": group_link,
+        "manual_group": manual_group,
+        "groups_requested": groups_requested,
+        "has_groups": bool(groups),
+        "group_lookup_failed": groups is None,
+        "local_pairing": evolution and local_evolution_url(settings.EVOLUTION_API_URL),
+        "sender_number": settings.WHATSAPP_SENDER_NUMBER if evolution else "",
+        "evolution_configured": evolution and all((
+            settings.EVOLUTION_API_URL, settings.EVOLUTION_API_KEY, settings.EVOLUTION_INSTANCE,
+            settings.WHATSAPP_SENDER_NUMBER,
+        )),
         "send_ticket": send_ticket,
         "send_result": send_result,
     })
+
+
+@require_http_methods(["GET", "POST"])
+def whatsapp_local_pairing(request):
+    if (not request.user.has_perm("crm.change_delivery")
+            or not getattr(settings, "CAMPAIGN_STUDIO_DEMO", False)
+            or request.META.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"}
+            or not settings.EVOLUTION_TEST_ENABLED
+            or not local_evolution_url(settings.EVOLUTION_API_URL)):
+        raise PermissionDenied
+    if request.method == "POST" and request.POST.get("action") == "logout":
+        if not web_send_lock.acquire(blocking=False):
+            messages.warning(request, "Aguarde a operação atual antes de sair da conta.")
+        else:
+            try:
+                result = logout_local_evolution()
+            finally:
+                web_send_lock.release()
+            messages.add_message(request, messages.SUCCESS if result.tone == "success" else messages.ERROR, result.notice)
+        return redirect("whatsapp_settings")
+    qr, notice = pair_local_evolution() if request.method == "POST" else ("", "")
+    return render(request, "crm/whatsapp_local_pairing.html", {"qr": qr, "notice": notice})
 
 
 class TestSendForm(forms.Form):

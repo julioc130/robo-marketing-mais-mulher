@@ -6,6 +6,7 @@ import secrets
 import socket
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -61,6 +62,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8769, help="Porta local (padrão: 8769)")
+    parser.add_argument("--base-local", action="store_true", help="Use a base persistente .local/painel.sqlite3.")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("A porta deve estar entre 1 e 65535.")
@@ -84,6 +86,15 @@ def main():
     from django.db import connections
     from django.db.backends.signals import connection_created
 
+    env_file = Path(__file__).with_name(".env")
+    local_keys = {"WHATSAPP_SENDER_NUMBER", "EVOLUTION_TEST_ENABLED", "EVOLUTION_API_URL",
+                  "EVOLUTION_API_KEY", "EVOLUTION_INSTANCE", "EVOLUTION_TEST_NUMBERS"}
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() in local_keys:
+                os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
     os.environ.update(
         DJANGO_SETTINGS_MODULE="config.settings",
         DJANGO_DEBUG="1",
@@ -99,15 +110,27 @@ def main():
     def configure_sqlite(sender, connection, **kwargs):
         connection.connection.create_collation("utf8mb4_bin", lambda left, right: (left > right) - (left < right))
 
-    with TemporaryDirectory(prefix="mais-mulher-demo-", ignore_cleanup_errors=True) as demo_dir:
+    with ExitStack() as stack:
+        if args.base_local:
+            database = Path(__file__).resolve().parent / ".local" / "painel.sqlite3"
+            database.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            demo_dir = stack.enter_context(TemporaryDirectory(prefix="mais-mulher-demo-", ignore_cleanup_errors=True))
+            database = Path(demo_dir) / "demo.sqlite3"
         settings.DATABASES = {
-            "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": Path(demo_dir) / "demo.sqlite3"},
+            "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": database},
         }
         connection_created.connect(configure_sqlite, weak=False)
         django.setup()
         try:
             call_command("migrate", interactive=False, verbosity=0)
-            seed_demo()
+            if not args.base_local:
+                seed_demo()
+            else:
+                from django.contrib.auth import get_user_model
+
+                if not get_user_model().objects.filter(is_superuser=True, is_active=True).exists():
+                    get_user_model().objects.create_superuser(username="demo", password=DEMO_PASSWORD)
             print(f"Estúdio de campanhas: http://{address}/painel/", flush=True)
             print(f"Usuário: demo | Senha: {DEMO_PASSWORD}", flush=True)
             call_command("runserver", address, use_reloader=False)

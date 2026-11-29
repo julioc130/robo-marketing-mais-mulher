@@ -6,17 +6,21 @@
 <script src="{% static 'crm/whatsapp_web_test.js' %}" defer></script>
 {% endblock %}
 {% block content %}
-<header class="intro">
+<header class="intro intro-with-action">
+  <div>
   {% if automatic %}
-  <h1>Enviar pelo WhatsApp Web<span>.</span></h1>
-  <p>Preencha o destino e envie a mensagem com o catálogo em um clique.</p>
+  <h1>{% if evolution %}Testar envio{% else %}Enviar pelo WhatsApp Web{% endif %}</h1>
+  {% if evolution %}<p>Remetente configurado: <strong>{{ sender_number|default:"a configurar" }}</strong></p>
+  {% else %}<p>Preencha o destino e envie a mensagem com o catálogo em um clique.</p>{% endif %}
   {% else %}
-  <h1>Teste no WhatsApp Web<span>.</span></h1>
+  <h1>Teste no WhatsApp Web</h1>
   <p>Informe o destino, edite a mensagem e abra a conversa no WhatsApp.</p>
   {% endif %}
+  </div>
+  {% if local_pairing %}<a class="wa-account-secondary" href="{% url 'whatsapp_local_pairing' %}">Vincular WhatsApp local</a>{% endif %}
 </header>
-<div class="overview" id="whatsapp-web-test">
-  <section class="panel operation-panel">
+<div class="overview compose-layout" id="whatsapp-web-test">
+  <section class="panel operation-panel compose-card">
     {% if whatsapp_url %}
     <h2>Destino do teste</h2>
     <p><strong>{{ number }}</strong></p>
@@ -35,14 +39,26 @@
     <form method="post" class="import-form"{% if automatic %} enctype="multipart/form-data" data-whatsapp-send{% endif %}>
       {% csrf_token %}
       {% if automatic %}
+      <h2>Compor mensagem</h2>
       <input type="hidden" name="ticket" value="{{ send_ticket }}">
       {% elif not whatsapp_url %}
       <h2>Preparar o teste</h2>
       {% endif %}
-      <div>{{ form.phone.as_field_group }}</div>
-      <div id="whatsapp-test-attachment-field"{% if not automatic %} hidden{% endif %}>
+      {% if group_link %}
+      <nav class="destination-tabs" aria-label="Tipo de destino">
+        <a href="{% url 'whatsapp_test' %}"{% if not groups_requested and not manual_group %} aria-current="page"{% endif %}>Número</a>
+        <a href="?grupos=1"{% if groups_requested %} aria-current="page"{% endif %}>Lista de grupos</a>
+        <a href="?grupos=id"{% if manual_group %} aria-current="page"{% endif %}>ID do grupo</a>
+      </nav>
+      {% endif %}
+      <div class="form-field">{{ form.phone.as_field_group }}</div>
+      {% if groups_requested and not has_groups %}<p class="notice info">{% if group_lookup_failed %}A Evolution não retornou a lista de grupos. Recarregue para tentar novamente. O envio para números continua disponível.{% else %}A Evolution retornou uma lista vazia de grupos para esta conta.{% endif %}</p>{% endif %}
+      <div class="form-field" id="whatsapp-test-attachment-field"{% if not automatic %} hidden{% endif %}>
         <label for="whatsapp-test-attachment">Anexo (opcional)</label>
-        <input type="file" id="whatsapp-test-attachment" accept=".pdf,.jpg,.jpeg,.png,.webp" aria-describedby="whatsapp-test-attachment-help"{% if automatic %} name="attachment"{% endif %}>
+        <div class="file-picker" data-file-picker>
+          <input type="file" id="whatsapp-test-attachment" accept=".pdf,.jpg,.jpeg,.png,.webp" aria-describedby="whatsapp-test-attachment-help"{% if automatic %} name="attachment"{% endif %}>
+          {% include "crm/file_picker_label.html" with input_id="whatsapp-test-attachment" only %}
+        </div>
         <small id="whatsapp-test-attachment-help" class="helptext">PDF, JPG, PNG ou WebP{% if automatic %} de até 32 MB{% endif %}.</small>
         <div class="notice error" id="whatsapp-test-attachment-error" role="alert" hidden>
           Escolha um PDF ou uma imagem JPG, PNG ou WebP.
@@ -50,10 +66,17 @@
         </div>
       </div>
       {% if automatic %}{{ form.attachment.errors }}{% endif %}
-      <div>{{ form.message.as_field_group }}</div>
+      <div class="form-field">{{ form.message.as_field_group }}</div>
       {% if automatic %}
+      {% if evolution and not evolution_configured %}
+      <p class="notice info" id="evolution-setup">Envio indisponível. Preencha a configuração da Evolution no arquivo .env privado e reinicie o painel.</p>
+      <button class="primary" type="submit" disabled aria-describedby="evolution-setup">Aguardando configuração</button>
+      {% elif groups_requested and not has_groups %}
+      <button class="primary" type="submit" disabled>Aguardando grupos</button>
+      {% else %}
       <button class="primary" type="submit">Enviar pelo WhatsApp</button>
-      <p class="notice info" data-send-status role="status" hidden>Abrindo o WhatsApp Web no Chrome. Se aparecer um QR Code, vincule sua conta e aguarde o resultado aqui.</p>
+      {% endif %}
+      <p class="notice info" data-send-status role="status" hidden>{% if evolution %}Aguardando a resposta da Evolution API.{% else %}Abrindo o WhatsApp Web no Chrome. Se aparecer um QR Code, vincule sua conta e aguarde o resultado aqui.{% endif %}</p>
       <p class="notice error" data-prepare-error role="alert" hidden>O painel perdeu a resposta. Confira a conversa antes de tentar novamente.</p>
       {% if send_result %}<p class="notice {{ send_result.tone }}" data-send-result role="status" tabindex="-1">{{ send_result.notice }}</p>{% endif %}
       <p>Use seu número ou um contato que autorizou a mensagem.</p>
@@ -65,9 +88,9 @@
     </form>
     {% if whatsapp_url %}</details>{% endif %}
   </section>
-  <section class="panel operation-panel">
+  <section class="panel operation-panel preview-card">
     {% if automatic %}
-    <h2>Prévia</h2>
+    <h2>Prévia da mensagem</h2>
     {% elif whatsapp_url %}
     <h2>Prévia da mensagem</h2>
     <div class="chat"><div class="chat-body"><p class="bubble" id="whatsapp-message-preview">{{ test_message }}</p></div></div>
@@ -91,8 +114,13 @@
       <button class="text-link" data-remove-attachment type="button">Remover anexo</button>
     </div>
     {% if automatic %}
-    <div class="chat"><div class="chat-body"><p class="bubble" id="whatsapp-message-preview">{{ form.message.value|default_if_none:"" }}</p></div></div>
-    <p>O remetente é a conta vinculada ao WhatsApp Web aberto pelo painel. O QR Code costuma aparecer só na primeira vez.</p>
+    <div class="chat">
+      <div class="chat-header">
+        <span class="chat-avatar" aria-hidden="true">M</span>
+        <div><strong>Mais Mulher Cosméticos</strong><small>{% if evolution %}{{ sender_number|default:"WhatsApp" }}{% else %}WhatsApp Web{% endif %}</small></div>
+      </div>
+      <div class="chat-body"><p class="bubble" id="whatsapp-message-preview">{{ form.message.value|default_if_none:"" }}</p></div>
+    </div>
     {% else %}
     <p>O remetente é a conta conectada no WhatsApp Web. Se aparecer um QR Code, escaneie com o celular da conta que vai enviar. Confira a conversa e aperte <strong>Enviar</strong> no WhatsApp.</p>
     {% endif %}

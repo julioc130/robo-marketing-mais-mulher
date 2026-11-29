@@ -2,21 +2,43 @@
 {% block title %}Importar contatos{% endblock %}
 {% block area %}Importação{% endblock %}
 {% block content %}
-<header class="intro"><h1>Importar contatos<span>.</span></h1><p>Adicione salões à base a partir de uma planilha CSV ou XLSX.</p></header>
-<div class="overview">
-<form class="panel operation-panel import-form" method="post" enctype="multipart/form-data">
+<header class="intro intro-with-action"><div><h1>Importar contatos</h1><p>Adicione salões à base a partir de uma planilha CSV ou XLSX.</p></div><a class="wa-account-secondary" href="{% url 'admin:crm_customer_changelist' %}">Ver base de salões</a></header>
+<div class="overview import-layout">
+<form class="panel operation-panel import-form upload-panel" method="post" enctype="multipart/form-data">
   <h2>{% if can_confirm %}Confirmar planilha{% else %}Selecionar planilha{% endif %}</h2>
   {% csrf_token %}
-  {{ form.as_p }}
+  {{ form.non_field_errors }}
+  {{ form.preview_token }}
+  <div class="form-field">
+    {{ form.file.label_tag }}
+    <div class="file-picker" data-file-picker>
+      {{ form.file }}
+      {% include "crm/file_picker_label.html" with input_id=form.file.id_for_label only %}
+    </div>
+    {% if form.file.help_text %}<small class="helptext" id="{{ form.file.id_for_label }}_helptext">{{ form.file.help_text }}</small>{% endif %}
+    {{ form.file.errors }}
+  </div>
+  <details class="import-options"{% if form.google_forms.value or form.default_state.errors %} open{% endif %}>
+    <summary>Opções de importação</summary>
+    <div class="import-options-fields">
+      <div class="choice-field">{{ form.google_forms.as_field_group }}</div>
+      <div class="form-field">{{ form.default_state.as_field_group }}</div>
+    </div>
+  </details>
   {% if can_confirm %}
-  <p>Confira a prévia abaixo. Para confirmar, selecione novamente o <strong>mesmo arquivo</strong>, mantenha as opções, marque a confirmação e envie. A prévia expira em 30 minutos.</p>
-  <button class="primary" type="submit">Confirmar importação</button>
-  {% else %}<button class="primary" type="submit">Conferir planilha</button>{% endif %}
+  <p class="notice info">Confira a prévia e selecione de novo o mesmo arquivo, com as mesmas opções. A prévia expira em 30 minutos.</p>
+  <div class="choice-field">{{ form.confirm.as_field_group }}</div>
+  <button class="primary" type="submit">Confirmar importação <span aria-hidden="true">→</span></button>
+  {% else %}<button class="primary" type="submit">Conferir planilha <span aria-hidden="true">→</span></button>{% endif %}
 </form>
-<aside class="panel operation-panel">
-  <h2>Como funciona</h2>
-  <ol><li>Escolha a planilha.</li><li>Confira os contatos e as pendências na prévia.</li><li>Confirme a importação.</li></ol>
-  <p>Cadastros importados precisam de conferência de identidade e autorização antes de entrar em campanhas.</p>
+<aside class="account-feature import-guide">
+  <h2>Da planilha à base</h2>
+  <ol class="guided-steps">
+    <li><strong>Selecione o arquivo</strong><p>Informe pelo menos o nome e a cidade de cada salão.</p></li>
+    <li><strong>Revise a prévia</strong><p>Confira os contatos e veja quais registros têm pendências.</p></li>
+    <li><strong>Confirme a importação</strong><p>Os registros ficam disponíveis na Base de salões.</p></li>
+  </ol>
+  <p class="guide-note">Para incluir os contatos em campanhas, confira a identidade e registre a autorização de envio.</p>
   <details><summary>Colunas aceitas</summary><p>Nome, cidade, UF, telefone, CNPJ, e-mail, Instagram, site, serviços e relacionamento (<code>prospect</code>, <code>current</code> ou <code>former</code>).</p></details>
 </aside>
 </div>

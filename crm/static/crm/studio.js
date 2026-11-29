@@ -14,6 +14,17 @@ if (contactData) {
   });
 }
 
+for (const picker of document.querySelectorAll("[data-file-picker]")) {
+  const input = picker.querySelector('input[type="file"]');
+  const filename = picker.querySelector("[data-file-name]");
+  const updateFilename = () => {
+    filename.textContent = input.files[0]?.name || "Nenhum arquivo selecionado";
+  };
+  picker.classList.add("file-picker-ready");
+  input.addEventListener("change", () => requestAnimationFrame(updateFilename));
+  updateFilename();
+}
+
 const filters = document.querySelector(".filters");
 const rows = document.querySelectorAll("[data-result]");
 if (filters && rows.length) {

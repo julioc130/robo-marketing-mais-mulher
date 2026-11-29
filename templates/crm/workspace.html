@@ -4,42 +4,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f4f8">
+  <meta name="theme-color" content="#321823">
   <title>{% block title %}Estúdio de campanhas{% endblock %} | Mais Mulher</title>
   <link rel="stylesheet" href="{% static 'crm/studio.css' %}">
   <script src="{% static 'crm/studio.js' %}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>
-  <aside class="sidebar">
-    <a class="brand" href="{% url 'campaign_studio' %}">
-      <span class="brand-mark">M</span>
-      <span>Mais Mulher<small>Cosméticos</small></span>
-    </a>
-    <nav class="navigation" aria-label="Área de trabalho">
-      <a {% if request.resolver_match.url_name == "campaign_studio" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'campaign_studio' %}"><span aria-hidden="true">✦</span> Estúdio de campanhas</a>
-      <a {% if request.resolver_match.url_name == "crm_customer_changelist" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_customer_changelist' %}"><span aria-hidden="true">▤</span> Base de salões</a>
+  <header class="app-header">
+    <div class="masthead">
+      <a class="brand" href="{% url 'campaign_studio' %}">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span>Mais Mulher<small>Cosméticos</small></span>
+      </a>
+      <a class="admin-link" href="{% url 'admin:index' %}">Administração <span aria-hidden="true">↗</span></a>
+    </div>
+    {% with route=request.resolver_match.url_name %}
+    <nav class="navigation" aria-label="Painel principal">
+      <a {% if route == "campaign_studio" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'campaign_studio' %}">Estúdio de campanhas</a>
+      <a {% if route == "crm_customer_changelist" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_customer_changelist' %}">Base de salões</a>
       {% if perms.crm.add_customer and perms.crm.change_customer %}
-      <a {% if request.resolver_match.url_name == "crm_customer_import" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_customer_import' %}"><span aria-hidden="true">↑</span> Importar contatos</a>
+      <a {% if route == "crm_customer_import" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_customer_import' %}">Importar contatos</a>
       {% endif %}
       {% if perms.crm.view_delivery or perms.crm.change_delivery %}
-      <a {% if request.resolver_match.url_name == "crm_delivery_changelist" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_delivery_changelist' %}"><span aria-hidden="true">≡</span> Fila de mensagens</a>
+      <a {% if route == "crm_delivery_changelist" or route == "send_one" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_delivery_changelist' %}">Fila de mensagens</a>
       {% endif %}
       {% if perms.crm.change_delivery %}
-      <a {% if request.resolver_match.url_name == "whatsapp_test" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_test' %}"><span aria-hidden="true">✉</span> Testar WhatsApp</a>
+      <a {% if route == "whatsapp_test" or route == "whatsapp_meta_test" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_test' %}">Testar WhatsApp</a>
+      {% endif %}
+      {% if user.is_superuser %}
+      <a {% if route == "whatsapp_settings" or route == "whatsapp_local_pairing" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_settings' %}">Configurar WhatsApp</a>
       {% endif %}
     </nav>
-    {% if user.is_superuser %}
-    <nav class="navigation" aria-label="Configuração">
-      <a {% if request.resolver_match.url_name == "whatsapp_settings" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_settings' %}"><span aria-hidden="true">⚙</span> Configurar WhatsApp</a>
-    </nav>
-    {% endif %}
-    <a class="admin-link" href="{% url 'admin:index' %}">Administração <span aria-hidden="true">↗</span></a>
-  </aside>
+    {% endwith %}
+  </header>
 
   <main class="workspace">
     <header class="topbar">
-      <span>Operação comercial <span class="separator" aria-hidden="true">/</span> {% block area %}Campanhas{% endblock %}</span>
+      <span>Operação comercial <span class="separator" aria-hidden="true">/</span> <strong>{% block area %}Campanhas{% endblock %}</strong></span>
       {% if send_enabled == False %}<span class="offline"><i aria-hidden="true"></i> {% if demo_mode %}Demonstração · Envios de campanha desativados{% else %}Envios desativados{% endif %}</span>{% endif %}
     </header>
 

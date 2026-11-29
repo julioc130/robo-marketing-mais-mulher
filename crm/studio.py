@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from .campaigns import prepare_campaign, preview_campaign
+from .evolution import local_evolution_status, local_evolution_url
 from .models import Campaign, Delivery
 from .whatsapp import configuration_error, send_delivery
 
@@ -35,6 +36,10 @@ def whatsapp_settings(request):
     if not request.user.is_superuser:
         raise PermissionDenied
     issue = configuration_error()
+    evolution_test = (getattr(settings, "CAMPAIGN_STUDIO_DEMO", False)
+                      and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}
+                      and settings.EVOLUTION_TEST_ENABLED)
+    local_evolution = evolution_test and local_evolution_url(settings.EVOLUTION_API_URL)
     return render(request, "crm/whatsapp_settings.html", {
         "phone_number_id": settings.WHATSAPP_PHONE_NUMBER_ID,
         "sender_number": settings.WHATSAPP_DISPLAY_NUMBER,
@@ -43,6 +48,10 @@ def whatsapp_settings(request):
         "has_webhook": bool(settings.WHATSAPP_APP_SECRET.strip() and settings.WHATSAPP_VERIFY_TOKEN.strip()),
         "send_enabled": settings.WHATSAPP_ENABLE_SEND,
         "demo_mode": getattr(settings, "CAMPAIGN_STUDIO_DEMO", False),
+        "evolution_test": evolution_test,
+        "local_evolution": local_evolution,
+        "evolution_sender": settings.WHATSAPP_SENDER_NUMBER if local_evolution else "",
+        "evolution_status": local_evolution_status() if local_evolution else "",
     })
 
 

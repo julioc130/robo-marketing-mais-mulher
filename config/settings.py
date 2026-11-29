@@ -88,3 +88,11 @@ WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
 WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
 WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v27.0")
+EVOLUTION_TEST_ENABLED = os.environ.get("EVOLUTION_TEST_ENABLED", "0") == "1"
+EVOLUTION_API_URL = os.environ.get("EVOLUTION_API_URL", "").strip()
+EVOLUTION_API_KEY = os.environ.get("EVOLUTION_API_KEY", "").strip()
+EVOLUTION_INSTANCE = os.environ.get("EVOLUTION_INSTANCE", "").strip()
+WHATSAPP_SENDER_NUMBER = os.environ.get("WHATSAPP_SENDER_NUMBER", "").strip()
+EVOLUTION_TEST_NUMBERS = {
+    number.strip() for number in os.environ.get("EVOLUTION_TEST_NUMBERS", "").split(",") if number.strip()
+}

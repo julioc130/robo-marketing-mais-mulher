@@ -1,0 +1,232 @@
+"""Envio individual para números internos pela Evolution API v2."""
+
+import base64
+import json
+import re
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
+
+from django.conf import settings
+
+from .whatsapp import NoRedirect
+from .whatsapp_web import SendResult, attachment_mime
+
+
+def local_evolution_url(url):
+    try:
+        parts = urlsplit(url)
+        return (parts.scheme == "http" and parts.hostname in {"127.0.0.1", "::1"}
+                and parts.username is None and parts.password is None
+                and parts.path in {"", "/"} and not parts.query and not parts.fragment)
+    except ValueError:
+        return False
+
+
+def _local_connection():
+    url = settings.EVOLUTION_API_URL.rstrip("/")
+    instance = settings.EVOLUTION_INSTANCE
+    key = settings.EVOLUTION_API_KEY
+    if not local_evolution_url(url) or not re.fullmatch(r"[A-Za-z0-9_-]+", instance) or not re.fullmatch(r"[!-~]+", key):
+        return None
+    return url, key, instance
+
+
+def _session_state(opener, url, key, instance):
+    request = Request(f"{url}/instance/connectionState/{instance}", headers={"apikey": key})
+    try:
+        with opener.open(request, timeout=4) as response:
+            return json.loads(response.read(65537))["instance"]["state"]
+    except HTTPError as exc:
+        with exc:
+            return "close" if exc.code == 404 else "unknown"
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        return "unknown"
+
+
+def local_evolution_status():
+    config = _local_connection()
+    if not config:
+        return "unconfigured"
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    state = _session_state(opener, *config)
+    if state == "open" and not _sender_matches(opener, *config, settings.WHATSAPP_SENDER_NUMBER):
+        return "unverified"
+    return state if state in {"open", "close", "connecting"} else "unknown"
+
+
+def logout_local_evolution():
+    config = _local_connection()
+    if not config:
+        return SendResult("error", "Confira a configuração local da Evolution.")
+    url, key, instance = config
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    if _session_state(opener, *config) == "close":
+        return SendResult("success", "A sessão local já está desconectada.")
+    request = Request(f"{url}/instance/logout/{instance}", headers={"apikey": key}, method="DELETE")
+    try:
+        with opener.open(request, timeout=12):
+            pass
+    except (OSError, HTTPException):
+        pass
+    if _session_state(opener, *config) == "close":
+        return SendResult("success", "A conta foi desconectada da Evolution local.")
+    return SendResult("error", "A Evolution ainda não confirmou a saída. Atualize o status antes de tentar novamente.")
+
+
+def pair_local_evolution():
+    config = _local_connection()
+    if not config:
+        return "", "Confira a configuração local da Evolution no .env."
+    url, key, instance = config
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    headers = {"apikey": key, "Content-Type": "application/json"}
+
+    def call(path, payload=None):
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        with opener.open(Request(f"{url}{path}", data=body, headers=headers), timeout=12) as response:
+            return json.loads(response.read(262145))
+
+    try:
+        try:
+            instances = call(f"/instance/fetchInstances?instanceName={instance}")
+        except HTTPError as exc:
+            with exc:
+                if exc.code != 404:
+                    raise
+            instances = []
+        if not isinstance(instances, list):
+            return "", "A Evolution respondeu com um formato de instância inesperado."
+        if not instances:
+            result = call("/instance/create", {
+                "instanceName": instance, "integration": "WHATSAPP-BAILEYS", "qrcode": True,
+            })
+        else:
+            if _session_state(opener, *config) == "open":
+                if _sender_matches(opener, url, key, instance, settings.WHATSAPP_SENDER_NUMBER):
+                    return "", "Seu número já está conectado. Volte à tela de envio."
+                return "", "A instância está aberta, mas o remetente configurado ainda não foi confirmado."
+            result = call(f"/instance/connect/{instance}")
+        qr = result.get("qrcode", result).get("base64", "")
+        if isinstance(qr, str) and re.fullmatch(r"data:image/png;base64,[A-Za-z0-9+/=]+", qr):
+            return qr, ""
+    except (OSError, HTTPException, TypeError, ValueError, AttributeError):
+        return "", "Não foi possível consultar a Evolution local. Confira se os contêineres estão rodando."
+    return "", "O QR Code ainda está sendo gerado. Clique em Gerar QR Code novamente."
+
+
+def _sender_matches(opener, url, key, instance, sender):
+    expected = sender.removeprefix("+")
+    owner_numbers = {expected}
+    if re.fullmatch(r"55[1-9][0-9]9[6-9][0-9]{7}", expected):
+        owner_numbers.add(expected[:4] + expected[5:])
+    request = Request(f"{url}/instance/fetchInstances?instanceName={instance}", headers={"apikey": key})
+    try:
+        with opener.open(request, timeout=10) as response:
+            body = response.read(65537)
+            if len(body) > 65536:
+                return False
+        instances = json.loads(body)
+        for entry in instances:
+            info = entry.get("instance", entry)
+            owner = info.get("ownerJid") or info.get("owner") or ""
+            match = re.fullmatch(r"([1-9][0-9]{7,14})(?::[0-9]+)?@s\.whatsapp\.net", owner)
+            if (info.get("name", info.get("instanceName")) == instance
+                    and info.get("connectionStatus", info.get("status")) == "open"
+                    and match and match[1] in owner_numbers):
+                return True
+    except (OSError, HTTPException, ValueError, TypeError, AttributeError):
+        return False
+    return False
+
+
+def evolution_groups():
+    url = settings.EVOLUTION_API_URL.rstrip("/")
+    instance = settings.EVOLUTION_INSTANCE
+    key = settings.EVOLUTION_API_KEY
+    if not local_evolution_url(url) or not re.fullmatch(r"[A-Za-z0-9_-]+", instance) or not re.fullmatch(r"[!-~]+", key):
+        return None
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    if not _sender_matches(opener, url, key, instance, settings.WHATSAPP_SENDER_NUMBER):
+        return None
+    try:
+        with opener.open(Request(
+            f"{url}/group/fetchAllGroups/{instance}?getParticipants=false",
+            headers={"apikey": key},
+        ), timeout=12) as response:
+            groups = json.loads(response.read(4194305))
+        if not isinstance(groups, list):
+            return None
+        return sorted(
+            [(group["id"], group.get("subject") or group["id"]) for group in groups
+             if isinstance(group, dict) and re.fullmatch(r"[0-9]+(?:-[0-9]+)?@g\.us", str(group.get("id", "")))],
+            key=lambda choice: choice[1].casefold(),
+        )
+    except (OSError, HTTPException, ValueError, TypeError, AttributeError):
+        return None
+
+
+def send_evolution_test(number, message, attachment=None):
+    if settings.EVOLUTION_TEST_NUMBERS and number not in settings.EVOLUTION_TEST_NUMBERS:
+        return SendResult("error", "Use um número da equipe cadastrado para testes.")
+
+    url = settings.EVOLUTION_API_URL.rstrip("/")
+    key = settings.EVOLUTION_API_KEY
+    instance = settings.EVOLUTION_INSTANCE
+    try:
+        parts = urlsplit(url)
+        local_http = local_evolution_url(url)
+        valid_url = (
+            (parts.scheme == "https" or local_http) and parts.hostname
+            and parts.username is None and parts.password is None
+            and not parts.query and not parts.fragment
+        )
+    except ValueError:
+        valid_url = False
+    if not valid_url or not re.fullmatch(r"[!-~]+", key) or not re.fullmatch(r"[A-Za-z0-9_-]+", instance):
+        return SendResult("error", "Confira a URL local ou HTTPS, a chave e o nome da instância Evolution.")
+    sender = settings.WHATSAPP_SENDER_NUMBER
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", sender):
+        return SendResult("error", "Configure o telefone do remetente no .env.")
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    if not _sender_matches(opener, url, key, instance, sender):
+        return SendResult("error", "A Evolution não confirmou a conexão do número remetente configurado.")
+
+    payload = {"number": number.removeprefix("+")}
+    if attachment:
+        action = "sendMedia"
+        mime = attachment_mime(attachment)
+        if not mime:
+            return SendResult("error", "Escolha um PDF ou uma imagem compatível.")
+        payload.update(
+            mediatype="document" if mime == "application/pdf" else "image",
+            mimetype=mime, fileName=attachment.name, caption=message,
+            media=base64.b64encode(attachment.read()).decode("ascii"),
+        )
+    else:
+        action = "sendText"
+        payload.update(text=message, linkPreview=False)
+
+    request = Request(
+        f"{url}/message/{action}/{instance}", method="POST",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"apikey": key, "Content-Type": "application/json"},
+    )
+    uncertain = SendResult("info", "A Evolution não confirmou o resultado. Confira a conversa antes de repetir.")
+    try:
+        with opener.open(request, timeout=45) as response:
+            body = response.read(65537)
+            if len(body) > 65536 or not 200 <= response.status < 300:
+                return uncertain
+        message_id = json.loads(body)["key"]["id"]
+        if not isinstance(message_id, str) or not re.fullmatch(r"[!-~]{1,250}", message_id):
+            return uncertain
+    except HTTPError as exc:
+        with exc:
+            if exc.code in {400, 401, 403, 404, 413, 415, 422}:
+                return SendResult("error", f"A Evolution recusou o envio (HTTP {exc.code}). Confira a configuração e os dados.")
+        return uncertain
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        return uncertain
+    return SendResult("success", "A Evolution aceitou o envio. Confira a chegada no WhatsApp.")
