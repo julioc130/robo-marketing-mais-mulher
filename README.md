@@ -158,6 +158,22 @@ O webhook `/webhooks/whatsapp/` verifica `WHATSAPP_VERIFY_TOKEN` no GET e valida
 
 Referências · [Configuração da Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started/) · [Política do WhatsApp](https://business.whatsapp.com/policy) · [Plano da equipe](docs/automacao.md).
 
+## Agente de tráfego no Meta Ads
+
+O agente é uma skill do Codex para analisar a conta de anúncios da Mais Mulher. Ele revisa campanhas, criativos e públicos, compara períodos e propõe testes para captar cabeleireiros e responsáveis por salões. As recomendações ficam para revisão da equipe. [Instruções do agente](.agents/skills/mais-mulher-meta-ads/SKILL.md).
+
+### Conectar a conta de anúncios
+
+1. Abra este projeto no Codex com o conector **Supermetrics Marketing Agent** disponível.
+2. Peça ao agente: `$mais-mulher-meta-ads Verifique a conexão da conta de anúncios da Mais Mulher.`
+3. Se a fonte Meta Ads pedir autenticação, abra o link gerado pelo conector no navegador em que você está conectado ao Facebook com o perfil que gerencia a conta de anúncios da Mais Mulher. Confira as permissões e conclua a autorização.
+4. Volte ao Codex e peça para listar as contas acessíveis. Confirme o nome e o ID da conta de anúncios da Mais Mulher antes da primeira análise.
+5. Peça ao agente para comparar os últimos sete dias completos com os sete anteriores e revisar quais públicos e criativos merecem um teste voltado a profissionais.
+
+O acesso é concedido pela conexão do Supermetrics. A equipe pode compartilhar o ID da conta para confirmar a seleção. Mantenha credenciais, tokens e links de autenticação gerados para a sessão fora do Git.
+
+Para medir a qualidade da captação, inclua uma pergunta de profissão no formulário ou na conversa. Com os contatos qualificados e atribuídos aos anúncios, a equipe pode acompanhar o custo por cabeleireiro ou responsável por salão confirmado. A primeira análise com dados reais depende da autorização da conta.
+
 ## Desenvolvimento com MySQL
 
 Use Python 3.12, Django 5.2 e MySQL com `utf8mb4`. No macOS, `mysqlclient` pode precisar das bibliotecas de desenvolvimento do MySQL e de `pkg-config`. Crie um usuário exclusivo e dê acesso também ao banco de testes separado.
