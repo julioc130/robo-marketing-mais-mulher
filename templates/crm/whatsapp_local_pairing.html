@@ -9,8 +9,12 @@
 <div class="pairing-layout">
   <section class="account-feature pairing-guide">
     <h2>Conecte pelo celular</h2>
+    <div class="account-sender">
+      <span>Número que enviará as mensagens</span>
+      <p class="wa-account-number">{{ sender_number|default:"Número a configurar" }}</p>
+    </div>
     <ol class="guided-steps">
-      <li><strong>Abra o WhatsApp</strong><p>Use o celular do número remetente.</p></li>
+      <li><strong>Abra o WhatsApp</strong><p>Use a conta do número exibido acima.</p></li>
       <li><strong>Entre em Aparelhos conectados</strong><p>Toque em <strong>Conectar um aparelho</strong>.</p></li>
       <li><strong>Escaneie o QR Code</strong><p>Aponte a câmera do WhatsApp para o código gerado aqui.</p></li>
     </ol>
@@ -25,9 +29,10 @@
       </div>{% endif %}
     </div>
     {% if notice %}<p class="notice info" role="status">{{ notice }}</p>{% endif %}
+    {% if not sender_number %}<p class="notice info" role="status">Configure o número remetente antes de gerar o QR Code.</p>{% endif %}
     <form method="post" class="pairing-action">
       {% csrf_token %}
-      <button class="primary" type="submit">Gerar QR Code <span aria-hidden="true">↗</span></button>
+      <button class="primary" type="submit"{% if not sender_number %} disabled{% endif %}>Gerar QR Code <span aria-hidden="true">↗</span></button>
       <a class="text-link" href="{% url 'whatsapp_test' %}">Voltar para Testar envio</a>
     </form>
   </section>

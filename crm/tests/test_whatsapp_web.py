@@ -93,3 +93,21 @@ class WhatsAppBrowserLifecycleTests(TestCase):
                     self.sender.assert_called_once()
                     self.context.close.assert_called_once()
                     self.driver.stop.assert_called_once()
+
+
+class WhatsAppBrowserSimulationTests(TestCase):
+    def test_simulation_never_starts_playwright_or_a_process(self):
+        from django.conf import settings
+        from django.test import override_settings
+        from crm.whatsapp_web import SIMULATION_NOTICE
+
+        mode = (
+            override_settings(WHATSAPP_SIMULATION_ONLY=True)
+            if settings.configured
+            else patch.dict("os.environ", {"WHATSAPP_SIMULATION_ONLY": "1"})
+        )
+        with mode, patch("playwright.sync_api.sync_playwright") as browser, patch("subprocess.Popen") as popen:
+            result = send_in_whatsapp_web("perfil-sintetico", "+5582999990001", "Mensagem sintética")
+        self.assertEqual(result, SendResult("info", SIMULATION_NOTICE))
+        browser.assert_not_called()
+        popen.assert_not_called()

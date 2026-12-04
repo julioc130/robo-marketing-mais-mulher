@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from crm.evolution import _sender_matches, logout_local_evolution, pair_local_evolution
+from crm.evolution import _sender_matches, local_evolution_status, logout_local_evolution, pair_local_evolution
 
 
 @override_settings(
@@ -44,6 +44,7 @@ class EvolutionPanelTest(TestCase):
 
     @patch("crm.evolution._session_state", side_effect=["open", "close"])
     @patch("crm.evolution.build_opener")
+    @override_settings(WHATSAPP_SENDER_NUMBER="")
     def test_logout_requires_confirmation_of_closed_state(self, build_opener, state):
         self.assertEqual(logout_local_evolution().tone, "success")
         request = build_opener.return_value.open.call_args.args[0]
@@ -61,10 +62,77 @@ class EvolutionPanelTest(TestCase):
     def test_pairing_requires_post_from_local_panel(self, pair):
         url = reverse("whatsapp_local_pairing")
         self.assertContains(self.client.get(url), "Gerar QR Code")
+        self.assertContains(self.client.get(url), "+5582999990009")
         self.assertEqual(self.client.post(url, REMOTE_ADDR="192.0.2.2").status_code, 403)
         pair.assert_not_called()
         self.assertContains(self.client.post(url), 'src="data:image/png;base64,AAAA"')
         pair.assert_called_once()
+
+    @patch("crm.evolution.build_opener")
+    def test_pairing_and_status_require_a_valid_sender_before_calling_evolution(self, build_opener):
+        for sender in ("", "5582999990009", "inválido"):
+            with self.subTest(sender=sender), override_settings(WHATSAPP_SENDER_NUMBER=sender):
+                self.assertEqual(local_evolution_status(), "unconfigured")
+                qr, notice = pair_local_evolution()
+                self.assertEqual(qr, "")
+                self.assertIn("Configure o número remetente", notice)
+                response = self.client.post(reverse("whatsapp_local_pairing"))
+                self.assertContains(response, "Configure o número remetente")
+                self.assertNotContains(response, 'src="data:image/png;base64,')
+        build_opener.assert_not_called()
+
+    def evolution_response(self, payload):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(payload).encode()
+        return response
+
+    def test_invalid_sender_cannot_match_an_instance_owner(self):
+        opener = MagicMock()
+        self.assertFalse(_sender_matches(
+            opener, "http://127.0.0.1:18080", "chave-sintetica", "mais_mulher_teste", "5582999990009",
+        ))
+        opener.open.assert_not_called()
+
+    @patch("crm.evolution.build_opener")
+    def test_pairing_existing_disconnected_instance_returns_its_qr(self, build_opener):
+        open_request = build_opener.return_value.open
+        for state in ("close", "connecting"):
+            with self.subTest(state=state):
+                open_request.reset_mock()
+                open_request.side_effect = [
+                    self.evolution_response([{"name": "mais_mulher_teste"}]),
+                    self.evolution_response({"instance": {"state": state}}),
+                    self.evolution_response({"base64": "data:image/png;base64,AAAA"}),
+                ]
+                self.assertEqual(pair_local_evolution(), ("data:image/png;base64,AAAA", ""))
+                request = open_request.call_args.args[0]
+                self.assertEqual(request.get_method(), "GET")
+                self.assertTrue(request.full_url.endswith("/instance/connect/mais_mulher_teste"))
+
+    @patch("crm.evolution._session_state", return_value="open")
+    @patch("crm.evolution.build_opener")
+    def test_pairing_does_not_replace_an_open_session(self, build_opener, state):
+        open_request = build_opener.return_value.open
+        open_request.return_value = self.evolution_response([{"name": "mais_mulher_teste"}])
+        for matches in (True, False):
+            with self.subTest(matches=matches):
+                self.sender_matches.return_value = matches
+                open_request.reset_mock()
+                qr, notice = pair_local_evolution()
+                self.assertEqual(qr, "")
+                self.assertIn("já está conectado" if matches else "remetente configurado ainda não foi confirmado", notice)
+                open_request.assert_called_once()
+                self.assertEqual(open_request.call_args.args[0].get_method(), "GET")
+
+    @patch("crm.evolution.build_opener")
+    def test_pairing_pending_qr_is_not_reported_as_connected(self, build_opener):
+        open_request = build_opener.return_value.open
+        open_request.side_effect = [
+            self.evolution_response([]), self.evolution_response({"qrcode": {}}),
+        ]
+        qr, notice = pair_local_evolution()
+        self.assertEqual(qr, "")
+        self.assertIn("QR Code ainda está sendo gerado", notice)
 
     @patch("crm.evolution.build_opener")
     def test_pairing_creates_instance_when_v2_returns_not_found(self, build_opener):
@@ -95,6 +163,91 @@ class EvolutionPanelTest(TestCase):
             "fileName": "Catalogo.pdf", "caption": self.data["message"],
             "media": base64.b64encode(pdf).decode("ascii"),
         })
+
+    def test_evolution_panel_offers_mp4_and_video_preview(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, '.mp4')
+        self.assertContains(response, 'data-attachment-video')
+
+    @patch("crm.evolution.build_opener")
+    def test_sends_mp4_with_caption_once(self, build_opener):
+        open_request = build_opener.return_value.open
+        upstream = open_request.return_value.__enter__.return_value
+        upstream.status = 201
+        upstream.read.return_value = b'{"key":{"id":"synthetic-video-message"}}'
+        video = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+        response = self.client.post(self.url, {
+            **self.data,
+            "attachment": SimpleUploadedFile("Apresentacao.MP4", video, "application/octet-stream"),
+        })
+        self.assertContains(response, "A Evolution aceitou")
+        self.assertContains(self.client.post(self.url, self.data), "Este envio já foi solicitado")
+        open_request.assert_called_once()
+        request = open_request.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:18080/message/sendMedia/mais_mulher_teste")
+        self.assertEqual(json.loads(request.data), {
+            "number": "5582999990001", "mediatype": "video", "mimetype": "video/mp4",
+            "fileName": "Apresentacao.MP4", "caption": self.data["message"],
+            "media": base64.b64encode(video).decode("ascii"),
+        })
+
+    @patch("crm.evolution.build_opener")
+    def test_invalid_mp4_prevents_sending_even_the_text(self, build_opener):
+        invalid_videos = {
+            "renamed file": b"conteudo invalido",
+            "QuickTime": b"\x00\x00\x00\x18ftypqt  \x00\x00\x02\x00isommp42",
+            "audio only container": b"\x00\x00\x00\x18ftypM4A \x00\x00\x02\x00isommp42",
+            "box too short": b"\x00\x00\x00\x0cftypisom\x00\x00\x02\x00",
+            "truncated box": b"\x00\x00\x00\x30ftypisom\x00\x00\x02\x00",
+        }
+        for label, video in invalid_videos.items():
+            with self.subTest(label=label):
+                response = self.client.post(self.url, {
+                    **self.data, "attachment": SimpleUploadedFile("Apresentacao.mp4", video, "video/mp4"),
+                })
+                self.assertTrue(response.context["form"]["attachment"].errors)
+        build_opener.assert_not_called()
+
+    @patch("crm.whatsapp_test.MAX_ATTACHMENT_BYTES", 23)
+    @patch("crm.evolution.build_opener")
+    def test_mp4_above_attachment_limit_prevents_sending(self, build_opener):
+        video = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+        response = self.client.post(self.url, {
+            **self.data, "attachment": SimpleUploadedFile("Apresentacao.mp4", video, "video/mp4"),
+        })
+        self.assertTrue(response.context["form"]["attachment"].errors)
+        build_opener.assert_not_called()
+
+    @patch("crm.evolution.build_opener")
+    def test_video_timeout_stays_uncertain_without_retry_or_text_fallback(self, build_opener):
+        open_request = build_opener.return_value.open
+        open_request.side_effect = TimeoutError
+        video = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+        response = self.client.post(self.url, {
+            **self.data, "attachment": SimpleUploadedFile("Apresentacao.mp4", video, "video/mp4"),
+        })
+        self.assertContains(response, "A Evolution não confirmou o resultado.")
+        self.assertContains(self.client.post(self.url, self.data), "Este envio já foi solicitado")
+        open_request.assert_called_once()
+        self.assertTrue(open_request.call_args.args[0].full_url.endswith("/message/sendMedia/mais_mulher_teste"))
+
+    @patch("crm.evolution.build_opener")
+    def test_sends_image_with_caption(self, build_opener):
+        open_request = build_opener.return_value.open
+        upstream = open_request.return_value.__enter__.return_value
+        upstream.status = 201
+        upstream.read.return_value = b'{"key":{"id":"synthetic-image-message"}}'
+        image = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x00"
+        response = self.client.post(self.url, {
+            **self.data, "attachment": SimpleUploadedFile("Produto.png", image, "image/png"),
+        })
+        self.assertContains(response, "A Evolution aceitou")
+        open_request.assert_called_once()
+        payload = json.loads(open_request.call_args.args[0].data)
+        self.assertEqual(payload["mediatype"], "image")
+        self.assertEqual(payload["mimetype"], "image/png")
+        self.assertEqual(payload["caption"], self.data["message"])
+        self.assertEqual(base64.b64decode(payload["media"]), image)
 
     @patch("crm.evolution.build_opener")
     def test_sends_text_to_an_individual_number(self, build_opener):
@@ -160,3 +313,100 @@ class EvolutionPanelTest(TestCase):
         })
         self.assertContains(response, "A Evolution não confirmou o resultado.")
         open_request.assert_called_once()
+
+
+@override_settings(
+    WHATSAPP_SIMULATION_ONLY=True, CAMPAIGN_STUDIO_DEMO=False, EVOLUTION_TEST_ENABLED=True,
+    EVOLUTION_API_URL="http://127.0.0.1:18080",
+    EVOLUTION_API_KEY="chave-sintetica", EVOLUTION_INSTANCE="mais_mulher_teste",
+    WHATSAPP_SENDER_NUMBER="+5582999990009", EVOLUTION_TEST_NUMBERS={"+5582999990001"},
+)
+class EvolutionSimulationTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("operador_simulacao_evolution"))
+        self.url = reverse("whatsapp_test")
+
+    @patch("crm.evolution.build_opener")
+    @patch("crm.evolution._sender_matches")
+    def test_direct_simulation_returns_before_any_evolution_call(self, sender_matches, build_opener):
+        from crm.evolution import send_evolution_test
+        from crm.whatsapp_web import SIMULATION_NOTICE, SendResult
+
+        video = SimpleUploadedFile(
+            "Simulacao.mp4", b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42", "video/mp4",
+        )
+        self.assertEqual(
+            send_evolution_test("+5582999990001", "Mensagem sintética", video),
+            SendResult("info", SIMULATION_NOTICE),
+        )
+        self.assertEqual(video.tell(), 0)
+        sender_matches.assert_not_called()
+        build_opener.assert_not_called()
+
+    @patch("crm.whatsapp_test.pair_local_evolution")
+    @patch("crm.studio.local_evolution_status", return_value="open")
+    def test_non_demo_simulation_keeps_admin_menus_mp4_pairing_and_status(self, status, pair):
+        response = self.client.get(self.url)
+        self.assertTrue(response.context["simulation_only"])
+        self.assertTrue(response.context["evolution"])
+        self.assertContains(response, "Simular envio")
+        self.assertContains(response, "data-attachment-video")
+        self.assertContains(response, ".mp4")
+        for route in (
+            "campaign_studio", "admin:crm_customer_changelist", "admin:crm_customer_import",
+            "admin:crm_delivery_changelist", "whatsapp_test", "whatsapp_settings", "admin:index",
+        ):
+            with self.subTest(route=route):
+                self.assertContains(response, reverse(route))
+        settings_page = self.client.get(reverse("whatsapp_settings"))
+        self.assertEqual(settings_page.status_code, 200)
+        self.assertTrue(settings_page.context["local_evolution"])
+        self.assertEqual(settings_page.context["evolution_status"], "open")
+        pairing = self.client.get(reverse("whatsapp_local_pairing"))
+        self.assertEqual(pairing.status_code, 200)
+        self.assertContains(pairing, "Gerar QR Code")
+        pair.assert_not_called()
+        status.assert_called_once()
+
+    @patch("crm.whatsapp_test.send_evolution_test")
+    @patch("crm.evolution.build_opener")
+    def test_simulated_video_post_consumes_ticket_without_sending_and_replay_stays_blocked(self, build_opener, send):
+        from crm.whatsapp_web import SIMULATION_NOTICE
+
+        panel = self.client.get(self.url)
+        data = {
+            "ticket": panel.context["send_ticket"], "phone": "(82) 99999-0001",
+            "message": "Mensagem sintética",
+        }
+        invalid = self.client.post(self.url, {**data, "ticket": "inválido"})
+        self.assertContains(invalid, "O formulário expirou")
+        video = SimpleUploadedFile(
+            "Simulacao.mp4", b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42", "video/mp4",
+        )
+        simulated = self.client.post(self.url, {**data, "attachment": video})
+        self.assertContains(simulated, SIMULATION_NOTICE)
+        self.assertNotContains(simulated, "A Evolution aceitou")
+        replay = self.client.post(self.url, data)
+        self.assertContains(replay, "Este envio já foi solicitado")
+        from crm.models import Delivery
+
+        self.assertFalse(Delivery.objects.exists())
+        send.assert_not_called()
+        build_opener.assert_not_called()
+
+    @override_settings(EVOLUTION_TEST_NUMBERS=set())
+    @patch("crm.whatsapp_test.send_evolution_test")
+    @patch("crm.evolution.build_opener")
+    def test_manual_group_post_is_also_simulation_only(self, build_opener, send):
+        from crm.whatsapp_web import SIMULATION_NOTICE
+
+        url = self.url + "?grupos=id"
+        panel = self.client.get(url)
+        self.assertTrue(panel.context["manual_group"])
+        response = self.client.post(url, {
+            "ticket": panel.context["send_ticket"], "phone": "123456@g.us",
+            "message": "Mensagem sintética para grupo",
+        })
+        self.assertContains(response, SIMULATION_NOTICE)
+        send.assert_not_called()
+        build_opener.assert_not_called()

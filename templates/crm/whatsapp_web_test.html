@@ -56,12 +56,12 @@
       <div class="form-field" id="whatsapp-test-attachment-field"{% if not automatic %} hidden{% endif %}>
         <label for="whatsapp-test-attachment">Anexo (opcional)</label>
         <div class="file-picker" data-file-picker>
-          <input type="file" id="whatsapp-test-attachment" accept=".pdf,.jpg,.jpeg,.png,.webp" aria-describedby="whatsapp-test-attachment-help"{% if automatic %} name="attachment"{% endif %}>
+          <input type="file" id="whatsapp-test-attachment" accept=".pdf,.jpg,.jpeg,.png,.webp{% if evolution %},.mp4{% endif %}" aria-describedby="whatsapp-test-attachment-help"{% if automatic %} name="attachment"{% endif %}>
           {% include "crm/file_picker_label.html" with input_id="whatsapp-test-attachment" only %}
         </div>
-        <small id="whatsapp-test-attachment-help" class="helptext">PDF, JPG, PNG ou WebP{% if automatic %} de até 32 MB{% endif %}.</small>
+        <small id="whatsapp-test-attachment-help" class="helptext">PDF, JPG, PNG ou WebP{% if evolution %} e vídeo MP4{% endif %}{% if automatic %} de até 32 MB{% endif %}.</small>
         <div class="notice error" id="whatsapp-test-attachment-error" role="alert" hidden>
-          Escolha um PDF ou uma imagem JPG, PNG ou WebP.
+          Escolha um PDF, uma imagem JPG, PNG ou WebP{% if evolution %} ou um vídeo MP4{% endif %}.
           {% if automatic %}<button type="button" class="text-link" data-remove-attachment>Remover arquivo</button>{% endif %}
         </div>
       </div>
@@ -74,9 +74,9 @@
       {% elif groups_requested and not has_groups %}
       <button class="primary" type="submit" disabled>Aguardando grupos</button>
       {% else %}
-      <button class="primary" type="submit">Enviar pelo WhatsApp</button>
+      <button class="primary" type="submit">{% if simulation_only %}Simular envio{% else %}Enviar pelo WhatsApp{% endif %}</button>
       {% endif %}
-      <p class="notice info" data-send-status role="status" hidden>{% if evolution %}Aguardando a resposta da Evolution API.{% else %}Abrindo o WhatsApp Web no Chrome. Se aparecer um QR Code, vincule sua conta e aguarde o resultado aqui.{% endif %}</p>
+      <p class="notice info" data-send-status role="status" hidden>{% if simulation_only %}Conferindo os dados da simulação.{% elif evolution %}Aguardando a resposta da Evolution API.{% else %}Abrindo o WhatsApp Web no Chrome. Se aparecer um QR Code, vincule sua conta e aguarde o resultado aqui.{% endif %}</p>
       <p class="notice error" data-prepare-error role="alert" hidden>O painel perdeu a resposta. Confira a conversa antes de tentar novamente.</p>
       {% if send_result %}<p class="notice {{ send_result.tone }}" data-send-result role="status" tabindex="-1">{{ send_result.notice }}</p>{% endif %}
       <p>Use seu número ou um contato que autorizou a mensagem.</p>
@@ -109,6 +109,7 @@
         </div>
       </div>
       <img class="attachment-image" data-attachment-image alt="Imagem selecionada" hidden>
+      {% if evolution %}<video class="attachment-image" data-attachment-video controls preload="metadata" aria-label="Prévia do vídeo" hidden></video>{% endif %}
       <a class="text-link" data-attachment-open target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a>
       <a class="text-link" data-attachment-download download>Baixar arquivo</a>
       <button class="text-link" data-remove-attachment type="button">Remover anexo</button>

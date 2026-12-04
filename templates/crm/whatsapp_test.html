@@ -12,7 +12,7 @@
     {% if not send_form %}<h2>Resultado do teste</h2>{% endif %}
     <p class="notice info" role="status">{{ notice }}</p>
     {% if message_id %}<p>ID da mensagem: <code>{{ message_id }}</code></p>{% endif %}
-    {% if error %}<p>Código da tentativa: <code>{{ error }}</code></p>{% endif %}
+    {% if error and error != "simulation_only" %}<p>Código da tentativa: <code>{{ error }}</code></p>{% endif %}
     {% endif %}
     {% if notice and not send_form %}
     {% if number %}<p>Destinatário: <strong>{{ number }}</strong></p>{% endif %}
@@ -20,10 +20,10 @@
     {% elif send_form %}
     <form method="post" class="import-form" autocomplete="off">
       {% csrf_token %}
-      <h2>Confirmar envio para {{ number }}</h2>
+      <h2>{% if simulation_only %}Simular envio para{% else %}Confirmar envio para{% endif %} {{ number }}</h2>
       {% if send_form.errors %}<p class="notice error" role="alert">O teste ainda não foi enviado. Confira os campos abaixo.</p>{% endif %}
       {{ send_form.as_p }}
-      <button type="submit" class="primary">Enviar mensagem de teste →</button>
+      <button type="submit" class="primary">{% if simulation_only %}Simular envio{% else %}Enviar mensagem de teste →{% endif %}</button>
     </form>
     <a class="text-link" href="{% url 'whatsapp_meta_test' %}">Alterar destinatário</a>
     {% else %}

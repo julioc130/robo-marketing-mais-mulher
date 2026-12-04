@@ -1,5 +1,6 @@
 from collections import Counter
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError
 
@@ -27,6 +28,8 @@ class Command(BaseCommand):
         if not options["execute"]:
             self.stdout.write(f"dry_run prepared={deliveries.count()} batch={min(deliveries.count(), options['limit'])}")
             return
+        if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
+            raise CommandError("send_disabled")
         try:
             reconciled, expired = reconcile_pending_statuses()
         except DatabaseError:

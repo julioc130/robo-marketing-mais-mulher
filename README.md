@@ -34,6 +34,8 @@ Em uma base local nova, entre com o usuário **demo** e a senha **MaisMulher123*
 
 O arquivo `start` também pode ser chamado por `py start.py --port 8770 --base-local` no Windows ou `python3 start.py --port 8770 --base-local` no macOS e Linux. Ao reiniciar, entre novamente caso o painel peça login.
 
+Para explorar todas as telas com os dados reais do CRM sem enviar mensagens, use um acesso administrativo e defina `WHATSAPP_SIMULATION_ONLY=1` no processo do painel. A interface mostra o modo de simulação e o botão **Simular envio**. Essa configuração bloqueia os transportes da Evolution, Chrome e Meta, inclusive o lote, mesmo que `WHATSAPP_ENABLE_SEND` esteja ativado. O painel continua permitindo cadastro, importação e preparação da fila conforme as permissões do usuário. A configuração da Evolution pode ser consultada nesse modo local sem habilitar o disparo. Nenhuma mensagem nem ID de provedor é produzido pela simulação.
+
 ## O que está implementado
 
 | Área | Recurso disponível |
@@ -43,7 +45,7 @@ O arquivo `start` também pode ser chamado por `py start.py --port 8770 --base-l
 | Base de salões | Busca por nome, cidade ou CNPJ, filtros, ações de seleção, revisão de identidade profissional e controle **Não contatar**. |
 | Importação | CSV e XLSX com prévia, confirmação vinculada ao arquivo e ao usuário, normalização e proteção contra sobrescrita em caso de divergência. Modo separado para respostas do Google Forms. |
 | Fila de mensagens | Pesquisa por campanha ou salão, filtro por situação, histórico e envio individual do registro preparado pela Meta após confirmação. |
-| Evolution local | Geração de QR Code, consulta de sessão e remetente, saída da conta e testes de envio para número ou grupo. Aceita texto, PDF e imagem. |
+| Evolution local | Geração de QR Code, consulta de sessão e remetente, saída da conta e testes de envio para número ou grupo. Aceita texto, PDF, imagem e vídeo MP4 no teste individual. |
 | WhatsApp Web | Fluxo alternativo de teste pelo Chrome, com prévia de texto e anexo. Usa perfil próprio no ambiente local. |
 | API oficial da Meta | Teste com o modelo `hello_world`, envio de campanha com modelos de texto, comando de lote e webhook assinado para estados de entrega e pedidos de saída. |
 | Extensão do Chrome | Pré-preenchimento do cadastro a partir do site do salão ou da página do negócio no Google Maps. [Instalação da extensão](chrome-extension/README.md). |
@@ -88,10 +90,12 @@ O `start.py` lê as variáveis de integração do `.env`. Variáveis já definid
 
 ### Vincular, testar e sair da conta
 
+Configure `WHATSAPP_SENDER_NUMBER` no `.env` privado em formato internacional, com `+`, país e DDD. A tela do QR Code mostra qual número deve ser vinculado. Sem remetente válido, o painel não solicita o QR à Evolution nem apresenta a sessão como conectada. Use o WhatsApp já ativo desse número no celular para escanear o código; informar o telefone não autentica a conta.
+
 1. Em **Configurar WhatsApp**, clique em **Conectar conta de envio**.
 2. Em **Vincular WhatsApp local**, clique em **Gerar QR Code**. A instância é criada quando necessário.
 3. No celular remetente, abra **WhatsApp → Aparelhos conectados → Conectar um aparelho** e escaneie o código. Volte a **Configurar WhatsApp** e clique em **Atualizar status**.
-4. Abra **Testar envio**, informe um número autorizado e confira a prévia antes de clicar em **Enviar pelo WhatsApp**. Você pode editar a mensagem e anexar PDF, JPG, PNG ou WebP de até 32 MB. Se o campo da mensagem ficar vazio, o painel envia o texto padrão de teste.
+4. Abra **Testar envio**, informe um número autorizado e confira a prévia antes de clicar em **Enviar pelo WhatsApp**. Você pode editar a mensagem e anexar PDF, JPG, PNG, WebP ou vídeo MP4 de até 32 MB pela Evolution. O MP4 tem prévia com controles no painel; confira áudio e reprodução em um número da equipe antes de usar com clientes. O envio pelo Chrome continua limitado a PDF e imagens. Se o campo da mensagem ficar vazio, o painel envia o texto padrão de teste.
 5. Para encerrar o vínculo local, abra **Configurar WhatsApp → Sair da conta → Confirmar saída**. Para voltar a enviar, gere um novo QR Code.
 
 A tela de conta consulta o estado ao vivo da Evolution e confere o proprietário da instância, incluindo a representação legada de celulares brasileiros sem o nono dígito. **Aceito pela Evolution** significa que a API retornou um identificador da mensagem. Confira a entrega na conversa. Se a resposta for incerta, revise a conversa antes de repetir.
@@ -150,7 +154,7 @@ Planilhas reais e cadastros importados ficam no computador da equipe. Em outro c
 
 O comando `python manage.py send_campaign 1` apenas mostra quantidades. Para envio efetivo, o comando exige `--execute`, `WHATSAPP_ENABLE_SEND=1`, credenciais próprias, campanha ativa, modelo aprovado e destinatários elegíveis. `--limit` limita a quantidade de registros processados, com padrão de 20. O botão de início de lote e o agendador no painel estão pendentes.
 
-A API de campanha usa modelos de texto com parâmetros de corpo. A equipe confere a aprovação e a correspondência entre o texto da prévia e o modelo. PDF e imagem fazem parte do teste local, e modelos de mídia pela Meta ainda estão pendentes.
+A API de campanha usa modelos de texto com parâmetros de corpo. A equipe confere a aprovação e a correspondência entre o texto da prévia e o modelo. PDF, imagem e vídeo MP4 fazem parte do teste individual pela Evolution. As campanhas ainda usam modelos de texto; vídeo em lote e modelos de mídia pela Meta ainda estão pendentes.
 
 Para operar pela API oficial, defina `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_DISPLAY_NUMBER`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN` no ambiente do servidor. `WHATSAPP_ENABLE_SEND` vem desativado. O comando `start` mantém o envio de campanhas desativado.
 
@@ -219,6 +223,10 @@ python -m pip check
 ```
 
 O commit anterior `94a3897` foi validado com 107 testes em MySQL isolado. Nesta atualização, passaram 57 testes direcionados de administração, Estúdio, importação e WhatsApp em SQLite temporário. As telas operacionais foram conferidas no Chrome com dados fictícios. A suíte completa inclui testes de concorrência e collation para MySQL. A homologação da Meta e o envio real para grupo continuam pendentes.
+
+No suporte a MP4, passaram 37 testes direcionados de Evolution e WhatsApp, com SQLite temporário e chamadas externas bloqueadas, além de `check`, `makemigrations --check --dry-run` e verificação de sintaxe do JavaScript. A prévia foi conferida no Chrome com seleção, reprodução e remoção do vídeo. Essa validação cobre o teste individual; a integração de vídeo com campanhas em lote permanece pendente.
+
+Na validação final do suporte a vídeo e do modo de simulação, passaram **141 testes** no MySQL de testes, incluindo os testes de WhatsApp Web, com chamadas externas bloqueadas. O banco de clientes permaneceu separado do banco de testes.
 
 | Pendência | O que falta |
 | --- | --- |

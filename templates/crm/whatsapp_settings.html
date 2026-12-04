@@ -65,7 +65,7 @@
 <div class="overview">
   <section class="panel operation-panel">
     <h2>Conexão do remetente</h2>
-    {% if demo_mode %}<a class="text-link" href="{% url 'whatsapp_meta_test' %}">Testar pela API da Meta →</a>{% endif %}
+    {% if demo_mode or simulation_only %}<a class="text-link" href="{% url 'whatsapp_meta_test' %}">Testar pela API da Meta →</a>{% endif %}
     <p class="notice info" role="status">{% if issue %}{{ issue }}{% else %}Configuração local preenchida. A Meta confirma a conexão na tentativa de envio.{% endif %}</p>
     <dl class="connection-details">
       <div><dt>Número comercial informado</dt><dd>{{ sender_number|default:"A configurar" }}</dd></div>

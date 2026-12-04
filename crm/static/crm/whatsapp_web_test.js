@@ -6,6 +6,7 @@ const automatic = Boolean(testPanel.querySelector("[data-whatsapp-send]"));
 const attachmentPreview = testPanel.querySelector("[data-attachment-preview]");
 const documentViewer = attachmentPreview.querySelector("[data-attachment-document]");
 const imageViewer = attachmentPreview.querySelector("[data-attachment-image]");
+const videoViewer = attachmentPreview.querySelector("[data-attachment-video]");
 const canvasContainer = documentViewer.querySelector("[data-pdf-canvas]");
 const pdfStatus = documentViewer.querySelector("[data-pdf-status]");
 const pagination = documentViewer.querySelector("[data-pdf-pagination]");
@@ -20,6 +21,7 @@ const mediaTypes = new Map([
   ["png", "image/png"],
   ["webp", "image/webp"],
 ]);
+if (videoViewer) mediaTypes.set("mp4", "video/mp4");
 let attachment;
 let attachmentUrl = "";
 let attachmentType = "";
@@ -110,6 +112,12 @@ function updateAttachmentPreview() {
   documentViewer.hidden = true;
   imageViewer.hidden = true;
   imageViewer.removeAttribute("src");
+  if (videoViewer) {
+    videoViewer.pause();
+    videoViewer.hidden = true;
+    videoViewer.removeAttribute("src");
+    videoViewer.load();
+  }
   if (!attachment) return;
 
   const isPdf = attachmentType === "application/pdf";
@@ -117,6 +125,9 @@ function updateAttachmentPreview() {
   if (isPdf) {
     documentViewer.hidden = false;
     loadPdfPreview(attachment);
+  } else if (attachmentType === "video/mp4") {
+    videoViewer.hidden = false;
+    videoViewer.src = attachmentUrl;
   } else {
     imageViewer.hidden = false;
     imageViewer.src = attachmentUrl;
@@ -146,7 +157,7 @@ attachmentInput.addEventListener("change", () => {
   const extension = file?.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
   attachmentType = mediaTypes.get(extension);
   attachmentError.hidden = !file || Boolean(attachmentType);
-  attachmentInput.setCustomValidity(automatic && file && !attachmentType ? "Escolha um PDF ou imagem compatível." : "");
+  attachmentInput.setCustomValidity(automatic && file && !attachmentType ? attachmentError.textContent.trim() : "");
   if (!automatic && file && !attachmentType) attachmentInput.value = "";
   attachment = attachmentType ? file : undefined;
   // Set the preview MIME type explicitly, including files from a picker that leaves it blank.

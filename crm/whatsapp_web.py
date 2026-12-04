@@ -1,5 +1,6 @@
 """Envio individual pelo WhatsApp Web em um perfil local do Chrome."""
 
+import os
 import re
 from contextlib import suppress
 from pathlib import Path
@@ -7,7 +8,10 @@ from typing import NamedTuple
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from django.conf import settings
 
+
+SIMULATION_NOTICE = "Modo de simulação: nenhuma mensagem foi enviada."
 WHATSAPP_WEB = "https://web.whatsapp.com"
 MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
 ATTACHMENT_TYPES = {
@@ -32,8 +36,17 @@ class SendResult(NamedTuple):
     notice: str
 
 
-def attachment_mime(upload):
-    mime, signature = ATTACHMENT_TYPES.get(Path(upload.name).suffix.lower(), ("", b""))
+def attachment_mime(upload, *, allow_video=False):
+    extension = Path(upload.name).suffix.lower()
+    if allow_video and extension == ".mp4":
+        header = upload.read(16)
+        upload.seek(0)
+        if (len(header) == 16 and header[4:8] == b"ftyp"
+                and 16 <= int.from_bytes(header[:4], "big") <= upload.size
+                and header[8:12] in {b"isom", b"iso2", b"mp41", b"mp42", b"avc1", b"M4V ", b"MSNV"}):
+            return "video/mp4"
+        return ""
+    mime, signature = ATTACHMENT_TYPES.get(extension, ("", b""))
     if not mime:
         return ""
     header = upload.read(12)
@@ -46,6 +59,9 @@ def attachment_mime(upload):
 
 
 def send_in_whatsapp_web(profile, number, message, attachment=None):
+    if os.environ.get("WHATSAPP_SIMULATION_ONLY") == "1" or (
+            settings.configured and getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)):
+        return SendResult("info", SIMULATION_NOTICE)
     try:
         from playwright.sync_api import Error, sync_playwright
     except ImportError:

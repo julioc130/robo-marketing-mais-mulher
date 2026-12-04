@@ -18,7 +18,7 @@ from .evolution import evolution_groups, local_evolution_url, logout_local_evolu
 from .models import Delivery
 from .validation import normalize_phone
 from .whatsapp import send_test_template
-from .whatsapp_web import MAX_ATTACHMENT_BYTES, SendResult, attachment_mime, send_in_whatsapp_web
+from .whatsapp_web import MAX_ATTACHMENT_BYTES, SIMULATION_NOTICE, SendResult, attachment_mime, send_in_whatsapp_web
 
 
 TICKET_SALT = "whatsapp-test"
@@ -33,6 +33,7 @@ RESULT_MESSAGES = {
     Delivery.Status.UNKNOWN: "Não foi possível confirmar a resposta. Confira o WhatsApp do destinatário antes de tentar de novo.",
 }
 PROVIDER_ERRORS = {
+    "simulation_only": SIMULATION_NOTICE,
     "meta_0": "A Meta não conseguiu autenticar o token. Gere um novo token temporário no aplicativo.",
     "meta_100": "A Meta não conseguiu usar esse ID de remetente. Copie o Phone number ID do campo De, no mesmo aplicativo que gerou o token.",
     "meta_190": "O token temporário foi recusado ou expirou. Gere um novo e cole no painel.",
@@ -64,6 +65,7 @@ class WhatsAppWebTestForm(DestinationForm):
 
 
 class WhatsAppWebSendForm(WhatsAppWebTestForm):
+    allow_video = False
     attachment = forms.FileField(required=False)
 
     def clean_message(self):
@@ -74,12 +76,15 @@ class WhatsAppWebSendForm(WhatsAppWebTestForm):
         if upload is not None:
             if upload.size > MAX_ATTACHMENT_BYTES:
                 raise forms.ValidationError("Escolha um arquivo de até 32 MB.")
-            if not attachment_mime(upload):
+            if not attachment_mime(upload, allow_video=self.allow_video):
+                if self.allow_video:
+                    raise forms.ValidationError("Escolha um PDF, uma imagem JPG, PNG ou WebP ou um vídeo MP4 válido.")
                 raise forms.ValidationError("O arquivo deve ser um PDF ou uma imagem JPG, PNG ou WebP válida.")
         return upload
 
 
 class EvolutionTestForm(WhatsAppWebSendForm):
+    allow_video = True
     message = forms.CharField(
         label="Mensagem (opcional)", required=False, initial=WEB_TEST_MESSAGE,
         widget=forms.Textarea(attrs={"rows": 4}),
@@ -114,6 +119,8 @@ def _send_web_test(request, send, data):
     try:
         if not cache.add(f"whatsapp-web-send:{ticket['nonce']}", True, WEB_TICKET_LIFETIME):
             return SendResult("info", "Este envio já foi solicitado. Confira o WhatsApp antes de repetir.")
+        if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
+            return SendResult("info", SIMULATION_NOTICE)
         return send(data["phone"], data["message"], data["attachment"])
     finally:
         web_send_lock.release()
@@ -126,7 +133,7 @@ def whatsapp_web_test(request):
         raise PermissionDenied
     profile = None
     evolution = False
-    if getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
+    if (getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)) and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
         profile = getattr(settings, "WHATSAPP_WEB_PROFILE_DIR", None)
         evolution = settings.EVOLUTION_TEST_ENABLED
     automatic = evolution or bool(profile)
@@ -191,7 +198,7 @@ def whatsapp_web_test(request):
 @require_http_methods(["GET", "POST"])
 def whatsapp_local_pairing(request):
     if (not request.user.has_perm("crm.change_delivery")
-            or not getattr(settings, "CAMPAIGN_STUDIO_DEMO", False)
+            or not (getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or getattr(settings, "WHATSAPP_SIMULATION_ONLY", False))
             or request.META.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"}
             or not settings.EVOLUTION_TEST_ENABLED
             or not local_evolution_url(settings.EVOLUTION_API_URL)):
@@ -207,7 +214,9 @@ def whatsapp_local_pairing(request):
             messages.add_message(request, messages.SUCCESS if result.tone == "success" else messages.ERROR, result.notice)
         return redirect("whatsapp_settings")
     qr, notice = pair_local_evolution() if request.method == "POST" else ("", "")
-    return render(request, "crm/whatsapp_local_pairing.html", {"qr": qr, "notice": notice})
+    return render(request, "crm/whatsapp_local_pairing.html", {
+        "qr": qr, "notice": notice, "sender_number": settings.WHATSAPP_SENDER_NUMBER,
+    })
 
 
 class TestSendForm(forms.Form):
@@ -258,8 +267,11 @@ def _confirmation(user_id, number):
 @sensitive_post_parameters("access_token")
 @require_http_methods(["GET", "POST"])
 def whatsapp_meta_test(request):
-    # The temporary-credentials test belongs to the single-process loopback demo.
-    if not request.user.is_superuser or not getattr(settings, "CAMPAIGN_STUDIO_DEMO", False):
+    # Credenciais temporárias ficam restritas ao ambiente local de testes.
+    if not request.user.is_superuser or not (
+            getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or (
+                getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)
+                and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"})):
         raise PermissionDenied
     submitting = request.method == "POST"
     sending = submitting and "ticket" in request.POST

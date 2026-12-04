@@ -633,3 +633,65 @@ class WhatsAppTransactionTests(TransactionTestCase):
         self.delivery.refresh_from_db()
         self.assertEqual(self.delivery.status, Delivery.Status.DELIVERED)
         self.assertFalse(PendingStatus.objects.exists())
+
+
+@override_settings(
+    WHATSAPP_SIMULATION_ONLY=True, WHATSAPP_ENABLE_SEND=True, WHATSAPP_API_VERSION="v27.0",
+    WHATSAPP_PHONE_NUMBER_ID="123456789", WHATSAPP_ACCESS_TOKEN="token-sintetico-simulacao",
+    WHATSAPP_APP_SECRET="segredo-sintetico", WHATSAPP_VERIFY_TOKEN="verificacao-sintetica",
+)
+class WhatsAppSimulationTests(TestCase):
+    @patch("crm.whatsapp.build_opener")
+    def test_direct_meta_paths_are_blocked_before_http(self, build_opener):
+        from crm.whatsapp import _post_message, send_test_template
+
+        expected = (Delivery.Status.FAILED, None, "simulation_only")
+        self.assertEqual(_post_message({"type": "template"}, "123456789", "token-sintetico"), expected)
+        self.assertEqual(send_test_template("+5582999990001", "123456789", "token-sintetico"), expected)
+        build_opener.assert_not_called()
+
+    @patch("crm.whatsapp._post_template")
+    @patch("crm.whatsapp.build_opener")
+    def test_simulation_blocks_batch_and_individual_delivery_without_changing_queue(self, build_opener, post_template):
+        customer = Customer.objects.create(
+            name="Salão sintético simulação", city="Maceió", phone="+5582999990001", identity_verified=True,
+        )
+        ContactPermission.objects.create(
+            customer=customer, destination=customer.phone, allowed=True, source="Autorização sintética",
+        )
+        campaign = Campaign.objects.create(
+            name="Campanha sintética simulação", template_name="oferta_sintetica",
+            template_approved=True, status=Campaign.Status.ACTIVE,
+        )
+        self.assertEqual(prepare_campaign(campaign.pk), 1)
+        delivery = Delivery.objects.get(campaign=campaign)
+        before = Delivery.objects.values().get(pk=delivery.pk)
+        self.assertEqual(configuration_error(), "send_disabled")
+        self.assertEqual(send_delivery(delivery.pk), "send_disabled")
+        with self.assertRaisesMessage(CommandError, "send_disabled"):
+            call_command("send_campaign", campaign.pk, execute=True, stdout=StringIO())
+        self.assertEqual(Delivery.objects.values().get(pk=delivery.pk), before)
+        post_template.assert_not_called()
+        build_opener.assert_not_called()
+
+    @patch("crm.management.commands.send_campaign.send_delivery")
+    @patch("crm.management.commands.send_campaign.reconcile_pending_statuses")
+    def test_simulation_blocks_execute_before_reconciliation_or_processing(self, reconcile, send):
+        customer = Customer.objects.create(
+            name="Salão sintético guarda inicial", city="Maceió", phone="+5582999990001",
+        )
+        campaign = Campaign.objects.create(
+            name="Campanha sintética guarda inicial", template_name="oferta_sintetica",
+            template_approved=True, status=Campaign.Status.ACTIVE,
+        )
+        delivery = Delivery.objects.create(
+            campaign=campaign, customer=customer, destination=customer.phone,
+            preview_text="Mensagem sintética", template_name=campaign.template_name,
+            template_language="pt_BR", status=Delivery.Status.PREPARED,
+        )
+        before = Delivery.objects.values().get(pk=delivery.pk)
+        with self.assertRaisesMessage(CommandError, "send_disabled"):
+            call_command("send_campaign", campaign.pk, execute=True, stdout=StringIO())
+        reconcile.assert_not_called()
+        send.assert_not_called()
+        self.assertEqual(Delivery.objects.values().get(pk=delivery.pk), before)

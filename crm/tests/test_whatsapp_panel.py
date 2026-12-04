@@ -112,6 +112,17 @@ class WhatsAppWebSendTest(TestCase):
         self.assertTrue(response.context["form"]["attachment"].errors)
         send.assert_not_called()
 
+    @override_settings(EVOLUTION_TEST_ENABLED=False)
+    @patch("crm.whatsapp_test.send_in_whatsapp_web")
+    def test_mp4_remains_unavailable_for_chrome_sending(self, send):
+        video = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+        response = self.client.post(self.url, {
+            **self.data, "attachment": SimpleUploadedFile("Apresentacao.mp4", video, "video/mp4"),
+        })
+        self.assertTrue(response.context["form"]["attachment"].errors)
+        self.assertNotContains(response, 'data-attachment-video')
+        send.assert_not_called()
+
     @patch("crm.whatsapp_test.send_in_whatsapp_web")
     def test_text_only_and_invalid_ticket(self, send):
         self.assertContains(self.client.post(self.url, {**self.data, "ticket": "inválido"}), "O formulário expirou")
@@ -189,3 +200,48 @@ class WhatsAppPanelTest(TestCase):
         with override_settings(CAMPAIGN_STUDIO_DEMO=False):
             self.assertEqual(self.client.get(self.url).status_code, 403)
         send.assert_not_called()
+
+
+@override_settings(
+    WHATSAPP_SIMULATION_ONLY=True, CAMPAIGN_STUDIO_DEMO=False, WHATSAPP_API_VERSION="v27.0",
+    EVOLUTION_TEST_ENABLED=False, WHATSAPP_WEB_PROFILE_DIR="perfil-sintetico-simulacao",
+)
+class WhatsAppSimulationPanelTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("operador_simulacao_painel"))
+
+    @patch("subprocess.Popen")
+    @patch("crm.whatsapp_test.send_in_whatsapp_web")
+    def test_simulated_chrome_post_never_calls_browser_sender(self, send, popen):
+        from crm.whatsapp_web import SIMULATION_NOTICE
+
+        url = reverse("whatsapp_test")
+        panel = self.client.get(url)
+        self.assertTrue(panel.context["automatic"])
+        response = self.client.post(url, {
+            "ticket": panel.context["send_ticket"], "phone": "(82) 99999-0001",
+            "message": "Mensagem sintética",
+        })
+        self.assertContains(response, SIMULATION_NOTICE)
+        self.assertFalse(Delivery.objects.exists())
+        send.assert_not_called()
+        popen.assert_not_called()
+
+    @patch("crm.whatsapp.build_opener")
+    def test_simulated_meta_post_has_explicit_notice_without_provider_id_or_delivery(self, build_opener):
+        from crm.whatsapp_web import SIMULATION_NOTICE
+
+        url = reverse("whatsapp_meta_test")
+        panel = self.client.get(url)
+        self.assertEqual(panel.status_code, 200)
+        preview = self.client.post(url, {"phone": "(82) 99999-0001", "authorized": "on"})
+        ticket = preview.context["send_form"]["ticket"].value()
+        data = {"ticket": ticket, "phone_number_id": "12345", "access_token": "token-sintetico-simulacao"}
+        for _ in range(2):
+            response = self.client.post(url, data)
+            self.assertContains(response, SIMULATION_NOTICE)
+            self.assertNotContains(response, "A Meta aceitou")
+            self.assertIsNone(response.context["message_id"])
+            self.assertNotContains(response, data["access_token"])
+        self.assertFalse(Delivery.objects.exists())
+        build_opener.assert_not_called()

@@ -11,7 +11,10 @@ from urllib.request import ProxyHandler, Request, build_opener
 from django.conf import settings
 
 from .whatsapp import NoRedirect
-from .whatsapp_web import SendResult, attachment_mime
+from .whatsapp_web import SIMULATION_NOTICE, SendResult, attachment_mime
+
+
+SENDER_NUMBER = re.compile(r"\+[1-9][0-9]{7,14}")
 
 
 def local_evolution_url(url):
@@ -47,7 +50,7 @@ def _session_state(opener, url, key, instance):
 
 def local_evolution_status():
     config = _local_connection()
-    if not config:
+    if not config or not SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER):
         return "unconfigured"
     opener = build_opener(ProxyHandler({}), NoRedirect())
     state = _session_state(opener, *config)
@@ -76,6 +79,8 @@ def logout_local_evolution():
 
 
 def pair_local_evolution():
+    if not SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER):
+        return "", "Configure o número remetente com +, país e DDD antes de gerar o QR Code."
     config = _local_connection()
     if not config:
         return "", "Confira a configuração local da Evolution no .env."
@@ -117,6 +122,8 @@ def pair_local_evolution():
 
 
 def _sender_matches(opener, url, key, instance, sender):
+    if not SENDER_NUMBER.fullmatch(sender):
+        return False
     expected = sender.removeprefix("+")
     owner_numbers = {expected}
     if re.fullmatch(r"55[1-9][0-9]9[6-9][0-9]{7}", expected):
@@ -168,6 +175,8 @@ def evolution_groups():
 
 
 def send_evolution_test(number, message, attachment=None):
+    if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
+        return SendResult("info", SIMULATION_NOTICE)
     if settings.EVOLUTION_TEST_NUMBERS and number not in settings.EVOLUTION_TEST_NUMBERS:
         return SendResult("error", "Use um número da equipe cadastrado para testes.")
 
@@ -187,7 +196,7 @@ def send_evolution_test(number, message, attachment=None):
     if not valid_url or not re.fullmatch(r"[!-~]+", key) or not re.fullmatch(r"[A-Za-z0-9_-]+", instance):
         return SendResult("error", "Confira a URL local ou HTTPS, a chave e o nome da instância Evolution.")
     sender = settings.WHATSAPP_SENDER_NUMBER
-    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", sender):
+    if not SENDER_NUMBER.fullmatch(sender):
         return SendResult("error", "Configure o telefone do remetente no .env.")
     opener = build_opener(ProxyHandler({}), NoRedirect())
     if not _sender_matches(opener, url, key, instance, sender):
@@ -196,11 +205,11 @@ def send_evolution_test(number, message, attachment=None):
     payload = {"number": number.removeprefix("+")}
     if attachment:
         action = "sendMedia"
-        mime = attachment_mime(attachment)
+        mime = attachment_mime(attachment, allow_video=True)
         if not mime:
-            return SendResult("error", "Escolha um PDF ou uma imagem compatível.")
+            return SendResult("error", "Escolha um PDF, uma imagem compatível ou um vídeo MP4.")
         payload.update(
-            mediatype="document" if mime == "application/pdf" else "image",
+            mediatype="document" if mime == "application/pdf" else mime.split("/", 1)[0],
             mimetype=mime, fileName=attachment.name, caption=message,
             media=base64.b64encode(attachment.read()).decode("ascii"),
         )

@@ -22,7 +22,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def configuration_error():
-    if not settings.WHATSAPP_ENABLE_SEND:
+    if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False) or not settings.WHATSAPP_ENABLE_SEND:
         return "send_disabled"
     if not re.fullmatch(r"v[0-9]+\.[0-9]+", settings.WHATSAPP_API_VERSION):
         return "invalid_api_version"
@@ -90,6 +90,8 @@ def send_test_template(destination, phone_number_id, access_token):
 
 
 def _post_message(payload, phone_number_id, access_token, *, include_provider_code=False):
+    if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
+        return Delivery.Status.FAILED, None, "simulation_only"
     url = f"https://graph.facebook.com/{settings.WHATSAPP_API_VERSION}/{phone_number_id}/messages"
     request = Request(url, data=json.dumps(payload).encode("utf-8"), method="POST", headers={
         "Authorization": f"Bearer {access_token}", "Content-Type": "application/json",
