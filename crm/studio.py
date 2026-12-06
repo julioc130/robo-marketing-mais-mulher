@@ -4,17 +4,23 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import DatabaseError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from .campaigns import prepare_campaign, preview_campaign
 from .evolution import local_evolution_status, local_evolution_url
-from .models import Campaign, Delivery
+from .models import Campaign, Delivery, CampaignQueue
 from .whatsapp import configuration_error, send_delivery
 
 WHATSAPP_ISSUES = {
     "send_disabled": "O envio real está desativado neste ambiente.",
+    "dispatch_paused": "Envios pausados. A reconexão não retoma a operação.",
+    "dispatch_busy": "Há uma tentativa em andamento; confira antes de continuar.",
+    "dispatch_cooldown": "Aguarde pelo menos um minuto entre os envios.",
+    "dispatch_duplicate": "Já existe uma tentativa desse conteúdo. Confira o histórico.",
+    "dispatch_unavailable": "Controle de envios indisponível. Operação bloqueada.",
     "invalid_api_version": "Confira a versão da API configurada no servidor.",
     "invalid_phone_number_id": "Cadastre o ID do número de telefone fornecido pela Meta.",
     "invalid_access_token": "Configure um token de acesso válido no servidor.",
@@ -123,7 +129,12 @@ def studio(request):
         {"id": row["customer"].pk, "name": row["customer"].name, "text": row["text"]}
         for row in eligible
     ]
+    try:
+        queue = CampaignQueue.objects.filter(campaign=campaign).first() if campaign else None
+    except DatabaseError:
+        queue = None
     return render(request, "crm/studio.html", {
+        "queue": queue,
         "form": form,
         "campaign": campaign,
         "rows": eligible + blocked,
@@ -137,3 +148,28 @@ def studio(request):
         "send_enabled": settings.WHATSAPP_ENABLE_SEND,
         "demo_mode": getattr(settings, "CAMPAIGN_STUDIO_DEMO", False),
     })
+
+
+@require_http_methods(["POST"])
+def campaign_queue_action(request, campaign_id):
+    if not request.user.has_perms(("crm.change_campaign", "crm.change_delivery", "crm.view_customer")):
+        raise PermissionDenied
+    from .queue import pause_queue, request_queue_start
+    action = request.POST.get("action")
+    if action not in {"start", "pause"}:
+        return render(request, "crm/queue_result.html", {"issue": "Escolha uma operação válida."}, status=400)
+    get_object_or_404(Campaign, pk=campaign_id)
+    try:
+        if action == "pause":
+            pause_queue(campaign_id)
+            messages.success(request, "Fila pausada. Uma chamada já iniciada pode terminar; confira o histórico.")
+        elif request.POST.get("confirm") != "yes":
+            return render(request, "crm/queue_result.html", {"issue": "Confirme o início da campanha."}, status=400)
+        else:
+            error = request_queue_start(campaign_id)
+            if error:
+                return render(request, "crm/queue_result.html", {"issue": WHATSAPP_ISSUES.get(error, "Confira a campanha ativa, o modelo aprovado e a fila preparada.")}, status=409)
+            messages.success(request, "Início autorizado. O processador enviará um contato por vez, com intervalo mínimo de um minuto.")
+    except (DatabaseError, ValidationError):
+        return render(request, "crm/queue_result.html", {"issue": "Não foi possível alterar a fila. Confira a configuração e as migrações."}, status=409)
+    return redirect(reverse("campaign_studio") + "?campaign=" + str(campaign_id))

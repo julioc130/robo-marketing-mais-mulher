@@ -10,7 +10,7 @@ from django.urls import path, reverse
 
 from .campaigns import prepare_campaign, preview_campaign
 from .forms import CustomerForm, ImportForm, PermissionForm
-from .models import Campaign, ContactPermission, Customer, Delivery, Evidence, PendingStatus, UnresolvedOptOut
+from .models import Campaign, ContactPermission, Customer, Delivery, DispatchAttempt, DispatchControl, CampaignQueue, Evidence, PendingStatus, UnresolvedOptOut
 
 admin.site.site_header = "Mais Mulher — clientes e campanhas"
 admin.site.site_title = "Mais Mulher"
@@ -197,3 +197,15 @@ class ReadOnlyEventAdmin(admin.ModelAdmin):
 
 admin.site.register(PendingStatus, ReadOnlyEventAdmin)
 admin.site.register(UnresolvedOptOut, ReadOnlyEventAdmin)
+
+
+@admin.register(DispatchAttempt)
+class DispatchAttemptAdmin(ReadOnlyEventAdmin):
+    list_display = ("customer", "destination", "transport", "status", "attempted_at")
+    list_filter = ("transport", "status")
+    search_fields = ("customer__name", "destination", "provider_message_id")
+
+
+admin.site.register(DispatchControl, ReadOnlyEventAdmin)
+
+admin.site.register(CampaignQueue, ReadOnlyEventAdmin)

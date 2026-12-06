@@ -83,7 +83,7 @@ class WhatsAppWebSendTest(TestCase):
 
     @patch("crm.whatsapp_test.send_in_whatsapp_web")
     def test_one_submit_passes_the_pdf_and_message_to_the_browser(self, send):
-        def sent(profile, phone, message, attachment):
+        def sent(profile, phone, message, attachment, **kwargs):
             self.assertEqual(profile, "whatsapp-test-profile")
             self.assertEqual(phone, "+5582999990001")
             self.assertEqual(message, self.data["message"])
@@ -129,12 +129,20 @@ class WhatsAppWebSendTest(TestCase):
         send.assert_not_called()
         send.return_value = SendResult("success", "Mensagem enviada pelo WhatsApp.")
         self.assertContains(self.client.post(self.url, self.data), send.return_value.notice)
-        send.assert_called_once_with("whatsapp-test-profile", "+5582999990001", self.data["message"], None)
+        send.assert_called_once_with("whatsapp-test-profile", "+5582999990001", self.data["message"], None, manual=True)
 
 
 @override_settings(CAMPAIGN_STUDIO_DEMO=True, WHATSAPP_ENABLE_SEND=False, WHATSAPP_API_VERSION="v27.0")
 class WhatsAppPanelTest(TestCase):
     def setUp(self):
+        # Isola o transporte; os controles persistentes são cobertos em test_dispatch.py.
+        for target, replacement in (
+            ("crm.dispatch.control_error", lambda **kwargs: ""),
+            ("crm.dispatch.run_dispatch", lambda transport, destination, text, upload, send, **kwargs: send()),
+        ):
+            guard = patch(target, new=replacement)
+            guard.start()
+            self.addCleanup(guard.stop)
         self.url = reverse("whatsapp_meta_test")
         self.admin = get_user_model().objects.create_superuser("operador")
 

@@ -1,8 +1,33 @@
 # Mais Mulher Cosméticos
 
-Painel interno para cadastrar salões, revisar autorizações, preparar campanhas e operar o WhatsApp. O fluxo atual inclui um ambiente local com SQLite, uma integração Evolution para envios de teste e uma fila de campanhas para a API oficial da Meta.
+## Preparação para publicação e segurança dos envios
 
-Canais da marca · [Loja Mais Mulher](https://www.maismulhercosmeticos.com.br/) · [Instagram](https://www.instagram.com/maismulhercosmeticos_br/).
+O CRM foi atualizado e validado localmente em 05/12/2026. **Nenhum deploy no Render ou envio a clientes foi realizado nesta etapa.** Roteiro: [docs/render.md](docs/render.md). Resultados: [validação local](docs/validacao-local-2026-12-05.md).
+
+As migrações `0005_dispatch_safety` e `0006_campaign_video_queue` foram aplicadas após autorização e backup restaurado/conferido. Pausa persistente ativa, um envio por vez, intervalo mínimo de 60 segundos e histórico contra repetição. As 37 tentativas anteriores estão no CRM; duas continuam incertas. Reconectar não retoma campanhas. A migração `0007_dispatch_manual_enabled` separa a liberação individual da pausa automática. O intervalo não garante ausência de restrições.
+
+O painel tem início/pausa da fila e processador dedicado, que não foi iniciado contra clientes reais. Campanhas oficiais suportam texto e cabeçalho de vídeo por ID de mídia válido da Meta. Conta, credenciais, modelo aprovado e webhook público ainda dependem de configuração/homologação.
+
+Django atualizado para **5.2.20**. **188 testes passaram** em base separada, com chamadas externas bloqueadas. Docker e HTTPS foram validados localmente com dados sintéticos. O painel local em `http://127.0.0.1:8769/painel/` permite envio individual pela Evolution após liberação explícita; a fila automática continua pausada e a API Meta desativada. Os resultados antigos registrados abaixo pertencem a versões anteriores.
+
+## Pendências atuais — 05/12/2026
+
+| Prioridade | Pendência | Próxima entrega |
+| --- | --- | --- |
+| Alta operacional | Duas tentativas antigas com resultado incerto | Conferir as conversas e registrar evidência pelo comando de revisão, sem reenviar automaticamente. |
+| Alta antes de automatizar | Escolher e homologar o transporte da campanha | A fila implementada usa a Meta. Configurar credenciais, modelo aprovado com vídeo e webhook HTTPS, e homologar com número da equipe. |
+| Alternativa ainda não implementada | Campanha automática pela Evolution | Adaptar o processador para a Evolution; manter autorização, histórico, bloqueio de duplicação, uma tentativa por vez, intervalo mínimo de 60 segundos e pausa por falha. Testar sem rede e depois com número da equipe, antes de autorizar clientes. Reconectar a Evolution ou remover uma pausa não implementa esse fluxo. |
+| Média | Envio para grupos | O formulário aceita ID de grupo, mas o controle persistente normaliza o destino como telefone e rejeita o ID. Corrigir e testar a validação específica, ou retirar a opção até estar disponível. O envio individual para telefone tem fluxo separado. |
+| Alta antes de publicar | Banco e acesso de produção | Escolher MySQL hospedado, validar TLS, restauração/migração e backup recorrente; configurar domínio, segredos e acesso administrativo próprio. Não copiar credenciais locais. |
+| Antes de operar fila hospedada | Processador contínuo | Configurar serviço separado para a fila e validar pausa, reinício e falhas; o blueprint atual cria somente o serviço web. |
+| Média | Revisão com João | Revisar a branch antes de integrar à main e autorizar uma publicação. O Render continua sem deploy autorizado. |
+| Evolução futura | Pesquisa e atendimento automáticos | Definir fonte de dados e orçamento para busca de salões; busca automática, integração Bagy e atendimento com IA não estão implementados. |
+
+A fila automática está pausada por decisão operacional. O formulário individual local está liberado separadamente. Uma tentativa falha ou incerta revoga novamente essa liberação. Aceitação pelo provedor não comprova entrega no celular. O intervalo de um minuto não garante ausência de restrições.
+
+### Reproduzir o modo individual local
+
+Com banco e credenciais locais já configurados, aplicar as migrações somente após backup e validação. No processo local usar `DJANGO_DEBUG=1`, `DJANGO_PRODUCTION=0`, `WHATSAPP_SIMULATION_ONLY=0`, `EVOLUTION_TEST_ENABLED=1` e manter `WHATSAPP_ENABLE_SEND=0` (campanhas Meta desativadas). Iniciar o Django em localhost e entrar com usuário autorizado. Após revisão explícita da operação, `python manage.py dispatch_control manual-resume --confirm-review` libera somente o formulário individual. `python manage.py dispatch_control pause` bloqueia os dois modos. Não usar a conta demo em publicação.
 
 ## Começar pelo painel local
 
@@ -93,7 +118,7 @@ O `start.py` lê as variáveis de integração do `.env`. Variáveis já definid
 Configure `WHATSAPP_SENDER_NUMBER` no `.env` privado em formato internacional, com `+`, país e DDD. A tela do QR Code mostra qual número deve ser vinculado. Sem remetente válido, o painel não solicita o QR à Evolution nem apresenta a sessão como conectada. Use o WhatsApp já ativo desse número no celular para escanear o código; informar o telefone não autentica a conta.
 
 1. Em **Configurar WhatsApp**, clique em **Conectar conta de envio**.
-2. Em **Vincular WhatsApp local**, clique em **Gerar QR Code**. A instância é criada quando necessário.
+2. Em **Vincular WhatsApp local**, escolha **Gerar código de pareamento** ou **Gerar QR Code**. Para o código, no celular use **Aparelhos conectados → Conectar aparelho → Conectar com número de telefone** e digite o código temporário exibido. A instância é criada quando necessário. Trocar QR por código não aumenta limites nem corrige, por si só, quedas de sessão. Se já houver um pareamento em andamento, aguarde expirar antes de trocar de método.
 3. No celular remetente, abra **WhatsApp → Aparelhos conectados → Conectar um aparelho** e escaneie o código. Volte a **Configurar WhatsApp** e clique em **Atualizar status**.
 4. Abra **Testar envio**, informe um número autorizado e confira a prévia antes de clicar em **Enviar pelo WhatsApp**. Você pode editar a mensagem e anexar PDF, JPG, PNG, WebP ou vídeo MP4 de até 32 MB pela Evolution. O MP4 tem prévia com controles no painel; confira áudio e reprodução em um número da equipe antes de usar com clientes. O envio pelo Chrome continua limitado a PDF e imagens. Se o campo da mensagem ficar vazio, o painel envia o texto padrão de teste.
 5. Para encerrar o vínculo local, abra **Configurar WhatsApp → Sair da conta → Confirmar saída**. Para voltar a enviar, gere um novo QR Code.
@@ -152,9 +177,9 @@ Planilhas reais e cadastros importados ficam no computador da equipe. Em outro c
 4. No **Estúdio de campanhas**, selecione a campanha e clique em **Rodar robô**. Isso prepara a fila.
 5. Confira os bloqueios e os registros preparados. O envio individual de uma campanha exige confirmação na fila e revalida a elegibilidade.
 
-O comando `python manage.py send_campaign 1` apenas mostra quantidades. Para envio efetivo, o comando exige `--execute`, `WHATSAPP_ENABLE_SEND=1`, credenciais próprias, campanha ativa, modelo aprovado e destinatários elegíveis. `--limit` limita a quantidade de registros processados, com padrão de 20. O botão de início de lote e o agendador no painel estão pendentes.
+O comando `python manage.py send_campaign 1` apenas mostra quantidades. Para envio efetivo, o comando exige `--execute`, `WHATSAPP_ENABLE_SEND=1`, credenciais próprias, campanha ativa, modelo aprovado e destinatários elegíveis. `--limit` limita a quantidade de registros processados, com padrão de 20. O início/pausa da fila está no painel; a execução automática depende do processador dedicado descrito em docs/render.md, que permanece desativado para clientes reais.
 
-A API de campanha usa modelos de texto com parâmetros de corpo. A equipe confere a aprovação e a correspondência entre o texto da prévia e o modelo. PDF, imagem e vídeo MP4 fazem parte do teste individual pela Evolution. As campanhas ainda usam modelos de texto; vídeo em lote e modelos de mídia pela Meta ainda estão pendentes.
+A API de campanha usa modelos de texto com parâmetros de corpo. A equipe confere a aprovação e a correspondência entre o texto da prévia e o modelo. PDF, imagem e vídeo MP4 fazem parte do teste individual pela Evolution. As campanhas podem usar cabeçalho de vídeo com ID de mídia e data de upload válidos, além dos parâmetros de texto; aprovação do modelo e homologação na Meta continuam pendentes.
 
 Para operar pela API oficial, defina `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_DISPLAY_NUMBER`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN` no ambiente do servidor. `WHATSAPP_ENABLE_SEND` vem desativado. O comando `start` mantém o envio de campanhas desativado.
 
@@ -224,23 +249,31 @@ python -m pip check
 
 O commit anterior `94a3897` foi validado com 107 testes em MySQL isolado. Nesta atualização, passaram 57 testes direcionados de administração, Estúdio, importação e WhatsApp em SQLite temporário. As telas operacionais foram conferidas no Chrome com dados fictícios. A suíte completa inclui testes de concorrência e collation para MySQL. A homologação da Meta e o envio real para grupo continuam pendentes.
 
-No suporte a MP4, passaram 37 testes direcionados de Evolution e WhatsApp, com SQLite temporário e chamadas externas bloqueadas, além de `check`, `makemigrations --check --dry-run` e verificação de sintaxe do JavaScript. A prévia foi conferida no Chrome com seleção, reprodução e remoção do vídeo. Essa validação cobre o teste individual; a integração de vídeo com campanhas em lote permanece pendente.
+No suporte a MP4, passaram 37 testes direcionados de Evolution e WhatsApp, com SQLite temporário e chamadas externas bloqueadas, além de `check`, `makemigrations --check --dry-run` e verificação de sintaxe do JavaScript. A prévia foi conferida no Chrome com seleção, reprodução e remoção do vídeo. Essa validação cobre o teste individual; naquela versão a integração de vídeo com campanhas em lote ainda não existia. O suporte atual está descrito no relatório de 05/12/2026.
 
 Na validação final do suporte a vídeo e do modo de simulação, passaram **141 testes** no MySQL de testes, incluindo os testes de WhatsApp Web, com chamadas externas bloqueadas. O banco de clientes permaneceu separado do banco de testes.
+
+Pendências de auditorias anteriores que também precisam de revisão antes de ampliar a operação (não foram encerradas nesta entrega):
 
 | Pendência | O que falta |
 | --- | --- |
 | Identidade e bloqueio | Preservar o vínculo e a marcação **Não contatar** caso o webhook atualize o cadastro enquanto um operador edita outro campo. |
 | Telefones sem DDD | Exigir DDD para entradas brasileiras e revisar números que tenham sido classificados incorretamente. |
-| Controles de teste | Antes de ampliar o teste para operação comercial, associar o fluxo à autorização e à fila e tornar durável a proteção contra repetição. |
+| Controles de teste | A proteção persistente e a verificação de autorização dos cadastros foram implementadas nesta entrega; falta homologar a operação externa antes de ampliar o piloto. |
 | Grupos | Melhorar a consulta da lista e implementar descoberta pelos eventos de mensagens recebidas. |
-| Campanhas | Validar Meta e webhooks com a equipe, definir intervalo por destinatário e criar início, pausa e agendamento de lote no painel. |
+| Campanhas | Homologar Meta, webhooks e modelo com vídeo; definir frequência comercial por destinatário e implantar o processador quando a hospedagem for autorizada. |
 | Outras melhorias | Exigir seleção explícita no POST do Estúdio antes de preparar uma campanha e preservar parâmetros funcionais como `id` e `cid` ao higienizar URLs na extensão. |
 
-O projeto ainda não tem integração com Bagy, busca automática de salões, atendimento automático ou implantação de produção validada.
+O projeto ainda não tem integração com Bagy, busca automática de salões ou atendimento automático. A configuração de produção foi validada localmente; a implantação no Render e a integração real Meta ainda não foram homologadas.
 
-A próxima entrega proposta é iniciar e pausar um lote pelo painel. O roteiro da equipe prevê corrigir a edição concorrente e a validação de telefone, homologar a Meta e o webhook com um número da equipe e reutilizar a fila atual para um piloto acompanhado antes de acrescentar agendamento.
+O início e a pausa de lote pelo painel já têm implementação para a Meta, coberta por testes simulados. O roteiro atual está na seção de pendências no início deste README; a homologação externa e a operação automática pela Evolution continuam pendentes.
 
 ## Colaboração e dados privados
 
 Trabalhe em uma branch por mudança e use pull request para revisão. Versione código, migrações, testes, fontes e documentação. Mantenha `.env`, chaves, tokens, bancos, perfis de navegador, QR Codes, convites, PDFs e planilhas reais fora do Git.
+
+### Envio individual com campanhas pausadas
+
+Somente no painel local autenticado, `dispatch_control manual-resume --confirm-review` libera o formulário individual sem liberar scripts, API Meta ou fila. Exige ambiente fora de simulação e nenhuma reserva ativa. Os destinos com resultado incerto continuam bloqueados, mesmo mudando o texto. O controle mantém uma tentativa por vez, intervalo mínimo de 60 segundos, autorizações dos contatos cadastrados e bloqueio de conteúdo repetido. Falha ou resultado incerto desabilita novamente a liberação individual. `dispatch_control pause` bloqueia ambos os modos. Reconectar não altera esses controles.
+
+A liberação local de 05/12/2026 preservou os 87 clientes, suas permissões e as 37 tentativas (duas incertas); nenhuma mensagem foi enviada durante o ajuste. Backup privado criado antes da migração 0007. Para reverter o modo, pause os envios e inicie o painel com `WHATSAPP_SIMULATION_ONLY=1`; não é preciso apagar registros nem reverter o esquema.

@@ -59,6 +59,20 @@
         <div><dt>Na fila</dt><dd>{{ prepared_count }}</dd><span class="metric-icon violet" aria-hidden="true">↗</span></div>
       </dl>
 
+      {% if perms.crm.change_campaign and perms.crm.change_delivery and perms.crm.view_customer %}
+      <section class="panel operation-panel" aria-labelledby="queue-controls-title">
+        <h3 id="queue-controls-title">Envio automático da campanha</h3>
+        <p>Um contato por vez, com intervalo mínimo de um minuto. A fila não começa apenas por preparar as mensagens.</p>
+        {% if queue %}<p role="status">{{ queue.get_status_display }}{% if queue.status == "running" and not queue.started_at %} · aguardando o processador{% endif %}{% if queue.reason %} · {{ queue.reason }}{% endif %}</p>{% endif %}
+        <form method="post" action="{% url 'campaign_queue_action' campaign.pk %}">
+          {% csrf_token %}
+          <label><input type="checkbox" name="confirm" value="yes"{% if simulation_only or dispatch_issue or not send_enabled %} disabled{% endif %}> Conferi a campanha e autorizo iniciar os envios.</label>
+          <button class="primary" name="action" value="start"{% if simulation_only or dispatch_issue or not send_enabled %} disabled{% endif %}>Iniciar fila</button>
+          <button class="wa-account-secondary" name="action" value="pause">Pausar campanha</button>
+        </form>
+        {% if simulation_only or dispatch_issue or not send_enabled %}<p class="notice info">Envios bloqueados; preparar a fila ou reconectar não libera o envio.</p>{% endif %}
+      </section>
+      {% endif %}
       <div class="result-grid">
         <section class="panel contacts-panel" aria-labelledby="contacts-title">
           <header class="panel-heading"><h3 id="contacts-title">Salões analisados</h3></header>

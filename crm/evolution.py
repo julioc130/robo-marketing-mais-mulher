@@ -78,7 +78,7 @@ def logout_local_evolution():
     return SendResult("error", "A Evolution ainda não confirmou a saída. Atualize o status antes de tentar novamente.")
 
 
-def pair_local_evolution():
+def pair_local_evolution(*, use_code=False):
     if not SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER):
         return "", "Configure o número remetente com +, país e DDD antes de gerar o QR Code."
     config = _local_connection()
@@ -104,15 +104,22 @@ def pair_local_evolution():
         if not isinstance(instances, list):
             return "", "A Evolution respondeu com um formato de instância inesperado."
         if not instances:
-            result = call("/instance/create", {
-                "instanceName": instance, "integration": "WHATSAPP-BAILEYS", "qrcode": True,
-            })
+            payload = {"instanceName": instance, "integration": "WHATSAPP-BAILEYS", "qrcode": True}
+            if use_code:
+                payload["number"] = settings.WHATSAPP_SENDER_NUMBER.removeprefix("+")
+            result = call("/instance/create", payload)
         else:
             if _session_state(opener, *config) == "open":
                 if _sender_matches(opener, url, key, instance, settings.WHATSAPP_SENDER_NUMBER):
                     return "", "Seu número já está conectado. Volte à tela de envio."
                 return "", "A instância está aberta, mas o remetente configurado ainda não foi confirmado."
-            result = call(f"/instance/connect/{instance}")
+            suffix = "?number=" + settings.WHATSAPP_SENDER_NUMBER.removeprefix("+") if use_code else ""
+            result = call(f"/instance/connect/{instance}{suffix}")
+        if use_code:
+            code = result.get("qrcode", result).get("pairingCode", "")
+            if isinstance(code, str) and re.fullmatch(r"[A-Z0-9]{8}|[A-Z0-9]{4}-[A-Z0-9]{4}", code):
+                return code, ""
+            return "", "O código ainda não está disponível. Aguarde e tente novamente; se já gerou um QR Code, aguarde o pareamento anterior expirar."
         qr = result.get("qrcode", result).get("base64", "")
         if isinstance(qr, str) and re.fullmatch(r"data:image/png;base64,[A-Za-z0-9+/=]+", qr):
             return qr, ""
@@ -174,7 +181,32 @@ def evolution_groups():
         return None
 
 
-def send_evolution_test(number, message, attachment=None):
+def send_evolution_test(number, message, attachment=None, *, manual=False):
+    if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
+        return SendResult("info", SIMULATION_NOTICE)
+    if not getattr(settings, "WHATSAPP_LOCAL_TOOLS_ALLOWED", False):
+        return SendResult("error", "O envio pela Evolution está desativado neste ambiente.")
+    if settings.EVOLUTION_TEST_NUMBERS and number not in settings.EVOLUTION_TEST_NUMBERS:
+        return SendResult("error", "Use um número da equipe cadastrado para testes.")
+    from .dispatch import DispatchBlocked, MESSAGES, run_dispatch
+    detail = {}
+
+    def send():
+        ids = []
+        result = _send_evolution_test_untracked(number, message, attachment, on_accepted=ids.append)
+        detail["result"] = result
+        status = {"success": "sent", "error": "failed", "info": "unknown"}.get(result.tone, "unknown")
+        return status, ids[0] if ids else None, "" if status == "sent" else "evolution_" + status
+    try:
+        _, _, error = run_dispatch("evolution", number, message, attachment, send, manual=manual)
+    except DispatchBlocked as exc:
+        return SendResult("info", MESSAGES.get(str(exc), str(exc)))
+    if error == "dispatch_result_not_saved":
+        return SendResult("info", "Resultado não registrado. Confira o histórico antes de repetir.")
+    return detail["result"]
+
+
+def _send_evolution_test_untracked(number, message, attachment=None, *, on_accepted=None):
     if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
         return SendResult("info", SIMULATION_NOTICE)
     if settings.EVOLUTION_TEST_NUMBERS and number not in settings.EVOLUTION_TEST_NUMBERS:
@@ -238,4 +270,6 @@ def send_evolution_test(number, message, attachment=None):
         return uncertain
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
         return uncertain
+    if on_accepted is not None:
+        on_accepted(message_id)
     return SendResult("success", "A Evolution aceitou o envio. Confira a chegada no WhatsApp.")

@@ -129,11 +129,13 @@ def _send_web_test(request, send, data):
 @sensitive_post_parameters("phone", "message", "ticket")
 @require_http_methods(["GET", "POST"])
 def whatsapp_web_test(request):
+    if getattr(settings, "PRODUCTION", False):
+        return redirect("whatsapp_meta_test")
     if not request.user.has_perm("crm.change_delivery"):
         raise PermissionDenied
     profile = None
     evolution = False
-    if (getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)) and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
+    if (getattr(settings, "WHATSAPP_LOCAL_TOOLS_ALLOWED", False) or getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)) and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
         profile = getattr(settings, "WHATSAPP_WEB_PROFILE_DIR", None)
         evolution = settings.EVOLUTION_TEST_ENABLED
     automatic = evolution or bool(profile)
@@ -164,7 +166,7 @@ def whatsapp_web_test(request):
         number = form.cleaned_data["phone"]
         message = form.cleaned_data["message"]
         if automatic:
-            send = send_evolution_test if evolution else partial(send_in_whatsapp_web, profile)
+            send = partial(send_evolution_test, manual=True) if evolution else partial(send_in_whatsapp_web, profile, manual=True)
             send_result = _send_web_test(request, send, form.cleaned_data)
         else:
             params = urlencode({"phone": number.removeprefix("+"), "text": message})
@@ -213,10 +215,22 @@ def whatsapp_local_pairing(request):
                 web_send_lock.release()
             messages.add_message(request, messages.SUCCESS if result.tone == "success" else messages.ERROR, result.notice)
         return redirect("whatsapp_settings")
-    qr, notice = pair_local_evolution() if request.method == "POST" else ("", "")
-    return render(request, "crm/whatsapp_local_pairing.html", {
-        "qr": qr, "notice": notice, "sender_number": settings.WHATSAPP_SENDER_NUMBER,
+    use_code = request.method == "POST" and request.POST.get("action") == "pair_code"
+    value, notice = "", ""
+    if request.method == "POST":
+        if not web_send_lock.acquire(blocking=False):
+            notice = "Aguarde a operação atual antes de vincular a conta."
+        else:
+            try:
+                value, notice = pair_local_evolution(use_code=True) if use_code else pair_local_evolution()
+            finally:
+                web_send_lock.release()
+    response = render(request, "crm/whatsapp_local_pairing.html", {
+        "qr": "" if use_code else value, "pairing_code": value if use_code else "",
+        "use_code": use_code, "notice": notice, "sender_number": settings.WHATSAPP_SENDER_NUMBER,
     })
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 class TestSendForm(forms.Form):

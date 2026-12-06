@@ -42,7 +42,7 @@
   <main class="workspace">
     <header class="topbar">
       <span>Operação comercial <span class="separator" aria-hidden="true">/</span> <strong>{% block area %}Campanhas{% endblock %}</strong></span>
-      {% if simulation_only %}<span class="offline"><i aria-hidden="true"></i> Simulação · envios reais bloqueados</span>{% elif send_enabled == False %}<span class="offline"><i aria-hidden="true"></i> {% if demo_mode %}Demonstração · Envios de campanha desativados{% else %}Envios desativados{% endif %}</span>{% endif %}
+      {% if simulation_only %}<span class="offline"><i aria-hidden="true"></i> Simulação · envios reais bloqueados</span>{% elif manual_send_ready %}<span>Envio individual liberado · fila de campanhas pausada</span>{% elif dispatch_issue %}<span class="offline"><i aria-hidden="true"></i> Envios bloqueados · revisão operacional necessária</span>{% elif send_enabled == False %}<span class="offline"><i aria-hidden="true"></i> {% if demo_mode %}Demonstração · Envios de campanha desativados{% else %}Envios desativados{% endif %}</span>{% endif %}
     </header>
 
     {% block content %}{% endblock %}

@@ -3,13 +3,33 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from crm.tls import configure_system_ca
+
+configure_system_ca()
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
+PRODUCTION = os.environ.get("DJANGO_PRODUCTION", "0") == "1"
+if PRODUCTION and DEBUG:
+    raise ImproperlyConfigured("Produção exige DJANGO_DEBUG=0.")
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if len(SECRET_KEY) < 50:
     raise ImproperlyConfigured("Defina DJANGO_SECRET_KEY com pelo menos 50 caracteres aleatórios.")
 
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
+ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if host.strip()]
+RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+if PRODUCTION and (not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
+    raise ImproperlyConfigured("Configure hosts explícitos para produção.")
+CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
+if RENDER_EXTERNAL_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append("https://" + RENDER_EXTERNAL_HOSTNAME)
+if PRODUCTION and any(not origin.startswith("https://") for origin in CSRF_TRUSTED_ORIGINS):
+    raise ImproperlyConfigured("Origens CSRF de produção precisam usar HTTPS.")
+# Render termina TLS no proxy. Fora dele, não confie no cabeçalho enviado pelo cliente.
+if os.environ.get("RENDER") == "true":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -28,6 +48,13 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+if PRODUCTION:
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    }
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "crm_request_cache"}}
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [{
     "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -54,6 +81,15 @@ DATABASES = {"default": {
         "isolation_level": "read committed",
     },
 }}
+DATABASES["default"]["CONN_MAX_AGE"] = 60 if PRODUCTION else 0
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+DATABASES["default"]["OPTIONS"]["connect_timeout"] = 5
+MYSQL_SSL_CA = os.environ.get("MYSQL_SSL_CA", "").strip()
+if MYSQL_SSL_CA:
+    if not Path(MYSQL_SSL_CA).is_file():
+        raise ImproperlyConfigured("O certificado CA do MySQL não está disponível.")
+    DATABASES["default"]["OPTIONS"]["ssl"] = {"ca": MYSQL_SSL_CA}
+    DATABASES["default"]["OPTIONS"]["ssl_mode"] = "VERIFY_IDENTITY"
 if not DEBUG and not DATABASES["default"]["PASSWORD"]:
     raise ImproperlyConfigured("Defina MYSQL_PASSWORD para executar fora do desenvolvimento.")
 
@@ -97,3 +133,11 @@ WHATSAPP_SENDER_NUMBER = os.environ.get("WHATSAPP_SENDER_NUMBER", "").strip()
 EVOLUTION_TEST_NUMBERS = {
     number.strip() for number in os.environ.get("EVOLUTION_TEST_NUMBERS", "").split(",") if number.strip()
 }
+
+# A hospedagem inicial é de homologação: nenhuma variável isolada libera envios.
+WHATSAPP_LOCAL_TOOLS_ALLOWED = DEBUG and not PRODUCTION
+if PRODUCTION:
+    EVOLUTION_TEST_ENABLED = False
+SECURE_REDIRECT_EXEMPT = [r"^healthz/$"]
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"

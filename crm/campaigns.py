@@ -84,6 +84,8 @@ def prepare_campaign(campaign_id):
             "preview_text": row["text"],
             "template_name": campaign.template_name,
             "template_language": campaign.template_language,
+            "template_video_id": campaign.template_video_id,
+            "template_video_uploaded_at": campaign.template_video_uploaded_at,
             "template_parameters": [render_message(p, customer) for p in campaign.template_parameters],
         }
         delivery, is_new = Delivery.objects.get_or_create(

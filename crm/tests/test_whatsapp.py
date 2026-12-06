@@ -27,6 +27,14 @@ from crm.whatsapp import NoRedirect, configuration_error, send_delivery
 )
 class WhatsAppTests(TestCase):
     def setUp(self):
+        # Isola o transporte; os controles persistentes são cobertos em test_dispatch.py.
+        for target, replacement in (
+            ("crm.dispatch.control_error", lambda: ""),
+            ("crm.dispatch.run_dispatch", lambda transport, destination, text, upload, send: send()),
+        ):
+            guard = patch(target, new=replacement)
+            guard.start()
+            self.addCleanup(guard.stop)
         self.customer = Customer.objects.create(
             name="Salão sintético", city="Maceió", phone="+5582999990001", identity_verified=True,
         )
@@ -576,6 +584,14 @@ class WhatsAppTests(TestCase):
 )
 class WhatsAppTransactionTests(TransactionTestCase):
     def setUp(self):
+        # Isola o transporte; os controles persistentes são cobertos em test_dispatch.py.
+        for target, replacement in (
+            ("crm.dispatch.control_error", lambda: ""),
+            ("crm.dispatch.run_dispatch", lambda transport, destination, text, upload, send: send()),
+        ):
+            guard = patch(target, new=replacement)
+            guard.start()
+            self.addCleanup(guard.stop)
         customer = Customer.objects.create(name="Teste", city="Maceió", phone="+5582999990001", identity_verified=True)
         ContactPermission.objects.create(customer=customer, destination=customer.phone, allowed=True, source="Teste sintético")
         campaign = Campaign.objects.create(

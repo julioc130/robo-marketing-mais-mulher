@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models, transaction
@@ -133,6 +135,8 @@ class Campaign(models.Model):
     template_name = models.CharField("nome do modelo na Meta", max_length=200, blank=True, validators=[RegexValidator(r"^[a-z0-9_]+$", "Use o nome técnico do modelo aprovado.")])
     template_language = models.CharField("idioma do modelo", max_length=20, default="pt_BR", validators=[RegexValidator(r"^[a-z]{2,3}(?:_[A-Z]{2})?$")])
     template_parameters = models.JSONField("parâmetros do corpo do modelo", default=list, blank=True, help_text='Lista na ordem do modelo, por exemplo: ["{nome}", "{loja}"]. Apenas parâmetros de texto do corpo são suportados nesta versão.')
+    template_video_id = models.CharField("ID do vídeo na Meta", max_length=120, blank=True, validators=[RegexValidator(r"^[0-9]+$", "Informe o ID de mídia fornecido pela Meta.")])
+    template_video_uploaded_at = models.DateTimeField("vídeo enviado à Meta em", null=True, blank=True)
     template_approved = models.BooleanField("modelo aprovado na Meta, conferido pela equipe", default=False)
     status = models.CharField("situação", max_length=10, choices=Status.choices, default=Status.DRAFT)
     created_at = models.DateTimeField("criado em", auto_now_add=True)
@@ -144,6 +148,12 @@ class Campaign(models.Model):
 
     def clean(self):
         super().clean()
+        if self.template_video_id:
+            if (not self.template_video_uploaded_at or self.template_video_uploaded_at > timezone.now()
+                    or self.template_video_uploaded_at + timedelta(days=30) <= timezone.now()):
+                raise ValidationError("Informe um vídeo enviado à Meta nos últimos 30 dias; IDs expirados precisam ser renovados.")
+        elif self.template_video_uploaded_at:
+            raise ValidationError("Informe o ID do vídeo ou remova a data de upload.")
         example = Customer(name="Profissional", city="Maceió")
         render_message(self.preview_text, example)
         if not isinstance(self.template_parameters, list) or any(not isinstance(p, str) for p in self.template_parameters):
@@ -177,6 +187,8 @@ class Delivery(models.Model):
     template_name = models.CharField("modelo", max_length=200, blank=True)
     template_language = models.CharField("idioma", max_length=20)
     template_parameters = models.JSONField("parâmetros", default=list)
+    template_video_id = models.CharField("ID do vídeo na Meta", max_length=120, blank=True)
+    template_video_uploaded_at = models.DateTimeField("vídeo enviado à Meta em", null=True, blank=True)
     status = models.CharField("situação", max_length=10, choices=Status.choices, default=Status.PREPARED)
     provider_message_id = models.CharField("identificador no provedor", max_length=250, unique=True, null=True, blank=True, db_collation="utf8mb4_bin")
     error_code = models.CharField("motivo / código", max_length=100, blank=True)
@@ -220,3 +232,57 @@ class UnresolvedOptOut(models.Model):
     class Meta:
         verbose_name = "pedido de interrupção para identificar"
         verbose_name_plural = "pedidos de interrupção para identificar"
+
+
+class DispatchAttempt(models.Model):
+    source = models.CharField("origem do registro", max_length=200, default="runtime")
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.PROTECT, verbose_name="cliente")
+    transport = models.CharField("canal", max_length=12, choices=[("meta", "Meta"), ("evolution", "Evolution"), ("web", "WhatsApp Web")])
+    destination = models.CharField("destino", max_length=16)
+    request_key = models.CharField("chave contra repetição", max_length=64, unique=True)
+    preview_text = models.TextField("conteúdo da tentativa")
+    media_sha256 = models.CharField("SHA-256 do anexo", max_length=64, blank=True)
+    status = models.CharField("resultado", max_length=10, choices=Delivery.Status.choices, default=Delivery.Status.SENDING)
+    provider_message_id = models.CharField("identificador no provedor", max_length=250, null=True, blank=True, unique=True, db_collation="utf8mb4_bin")
+    error_code = models.CharField("motivo", max_length=100, blank=True)
+    review_note = models.TextField("revisão manual", blank=True)
+    attempted_at = models.DateTimeField("tentativa em", default=timezone.now)
+    updated_at = models.DateTimeField("atualizado em", auto_now=True)
+
+    class Meta:
+        ordering = ["-attempted_at"]
+        verbose_name = "tentativa individual"
+        verbose_name_plural = "tentativas individuais"
+
+
+class DispatchControl(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    paused = models.BooleanField("envios pausados", default=True)
+    manual_enabled = models.BooleanField("envio individual liberado", default=False)
+    reason = models.CharField("motivo", max_length=200, default="Revisão operacional obrigatória antes de liberar envios.")
+    active_key = models.CharField("operação em andamento", max_length=64, blank=True)
+    next_allowed_at = models.DateTimeField("próxima tentativa permitida", null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1), name="dispatch_control_singleton")]
+        verbose_name = "controle de envios"
+        verbose_name_plural = "controle de envios"
+
+
+class CampaignQueue(models.Model):
+    class Status(models.TextChoices):
+        RUNNING = "running", "Início autorizado"
+        PAUSED = "paused", "Pausada"
+        COMPLETED = "completed", "Concluída"
+
+    campaign = models.OneToOneField(Campaign, on_delete=models.PROTECT, related_name="queue")
+    status = models.CharField("situação", max_length=12, choices=Status.choices, default=Status.PAUSED)
+    reason = models.CharField("motivo", max_length=200, blank=True)
+    next_at = models.DateTimeField("próxima verificação", default=timezone.now)
+    started_at = models.DateTimeField("processamento iniciado", null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "execução de campanha"
+        verbose_name_plural = "execuções de campanha"

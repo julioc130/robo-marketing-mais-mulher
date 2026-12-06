@@ -1,0 +1,32 @@
+# Preparação apenas. Criar os serviços pode gerar cobrança; nada foi provisionado.
+services:
+  - type: web
+    name: mais-mulher-crm
+    runtime: docker
+    plan: starter
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz/
+    preDeployCommand: sh scripts/predeploy.sh
+    envVars:
+      - key: DJANGO_PRODUCTION
+        value: "1"
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: WHATSAPP_SIMULATION_ONLY
+        value: "1"
+      - key: WHATSAPP_ENABLE_SEND
+        value: "0"
+      - key: EVOLUTION_TEST_ENABLED
+        value: "0"
+      - key: MYSQL_DATABASE
+        sync: false
+      - key: MYSQL_USER
+        sync: false
+      - key: MYSQL_PASSWORD
+        sync: false
+      - key: MYSQL_HOST
+        sync: false
+      - key: MYSQL_PORT
+        value: "3306"

@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from crm.campaigns import prepare_campaign
-from crm.models import Campaign, ContactPermission, Customer, Delivery
+from crm.models import Campaign, ContactPermission, Customer, Delivery, DispatchControl
 
 
 class CampaignStudioTests(TestCase):
@@ -53,6 +53,7 @@ class CampaignStudioTests(TestCase):
     )
     @patch("crm.whatsapp._post_template", return_value=(Delivery.Status.SENT, "wamid.studio.test", ""))
     def test_confirmation_sends_only_selected_delivery_once(self, provider):
+        DispatchControl.objects.create(pk=1, paused=False)
         self.campaign.status = Campaign.Status.ACTIVE
         self.campaign.template_name = "oferta_teste"
         self.campaign.template_approved = True

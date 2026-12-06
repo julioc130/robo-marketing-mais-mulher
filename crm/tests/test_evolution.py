@@ -13,7 +13,7 @@ from crm.evolution import _sender_matches, local_evolution_status, logout_local_
 
 
 @override_settings(
-    CAMPAIGN_STUDIO_DEMO=True, EVOLUTION_TEST_ENABLED=True,
+    CAMPAIGN_STUDIO_DEMO=True, EVOLUTION_TEST_ENABLED=True, WHATSAPP_LOCAL_TOOLS_ALLOWED=True,
     EVOLUTION_API_URL="http://127.0.0.1:18080",
     EVOLUTION_API_KEY="chave-sintetica", EVOLUTION_INSTANCE="mais_mulher_teste",
     WHATSAPP_SENDER_NUMBER="+5582999990009",
@@ -21,6 +21,14 @@ from crm.evolution import _sender_matches, local_evolution_status, logout_local_
 )
 class EvolutionPanelTest(TestCase):
     def setUp(self):
+        # Isola o transporte; os controles persistentes são cobertos em test_dispatch.py.
+        for target, replacement in (
+            ("crm.dispatch.control_error", lambda **kwargs: ""),
+            ("crm.dispatch.run_dispatch", lambda transport, destination, text, upload, send, **kwargs: send()),
+        ):
+            guard = patch(target, new=replacement)
+            guard.start()
+            self.addCleanup(guard.stop)
         sender_patch = patch("crm.evolution._sender_matches", return_value=True)
         self.sender_matches = sender_patch.start()
         self.addCleanup(sender_patch.stop)
@@ -144,6 +152,52 @@ class EvolutionPanelTest(TestCase):
         create = open_request.call_args.args[0]
         self.assertTrue(create.full_url.endswith("/instance/create"))
         self.assertEqual(json.loads(create.data)["instanceName"], "mais_mulher_teste")
+
+    @patch("crm.evolution.build_opener")
+    def test_pairing_code_uses_configured_number_and_validates_response(self, build_opener):
+        for code, valid in (("ABCD1234", True), ("ABCD-1234", True), ("<script>", False), (None, False)):
+            with self.subTest(code=code):
+                upstream = build_opener.return_value.open
+                upstream.side_effect = [
+                    self.evolution_response([{"name": "mais_mulher_teste"}]),
+                    self.evolution_response({"instance": {"state": "close"}}),
+                    self.evolution_response({"pairingCode": code}),
+                ]
+                value, notice = pair_local_evolution(use_code=True)
+                self.assertEqual(value, code if valid else "")
+                self.assertEqual(notice == "", valid)
+                self.assertEqual(upstream.call_args.args[0].full_url,
+                                 "http://127.0.0.1:18080/instance/connect/mais_mulher_teste?number=5582999990009")
+
+    @patch("crm.evolution.build_opener")
+    def test_pairing_code_creates_instance_for_configured_sender(self, build_opener):
+        upstream = build_opener.return_value.open
+        upstream.side_effect = [self.evolution_response([]),
+                                self.evolution_response({"qrcode": {"pairingCode": "ABCD1234"}})]
+        self.assertEqual(pair_local_evolution(use_code=True), ("ABCD1234", ""))
+        self.assertEqual(json.loads(upstream.call_args.args[0].data)["number"], "5582999990009")
+
+    @patch("crm.whatsapp_test.pair_local_evolution", return_value=("ABCD1234", ""))
+    def test_pairing_code_is_post_only_local_and_not_cached(self, pair):
+        url = reverse("whatsapp_local_pairing")
+        self.assertContains(self.client.get(url), "Gerar código de pareamento")
+        pair.assert_not_called()
+        self.assertEqual(self.client.post(url, {"action": "pair_code"}, REMOTE_ADDR="192.0.2.2").status_code, 403)
+        pair.assert_not_called()
+        response = self.client.post(url, {"action": "pair_code"})
+        pair.assert_called_once_with(use_code=True)
+        self.assertContains(response, "ABCD1234")
+        self.assertNotContains(response, 'src="ABCD1234"')
+        self.assertIn("no-store", response["Cache-Control"])
+
+    @patch("crm.evolution._session_state", return_value="open")
+    @patch("crm.evolution.build_opener")
+    def test_pairing_code_preserves_open_session(self, build_opener, state):
+        build_opener.return_value.open.return_value = self.evolution_response([{"name": "mais_mulher_teste"}])
+        value, notice = pair_local_evolution(use_code=True)
+        self.assertEqual(value, "")
+        self.assertIn("já está conectado", notice)
+        build_opener.return_value.open.assert_called_once()
 
     @patch("crm.evolution.build_opener")
     def test_sends_pdf_with_caption_once(self, build_opener):
@@ -302,7 +356,7 @@ class EvolutionPanelTest(TestCase):
         self.client.post(url, {**self.data, "phone": "999999@g.us"})
         send.assert_not_called()
         self.assertContains(self.client.post(url, {**self.data, "phone": "123456@g.us"}), "Aceito")
-        send.assert_called_once_with("123456@g.us", self.data["message"], None)
+        send.assert_called_once_with("123456@g.us", self.data["message"], None, manual=True)
 
     @patch("crm.evolution.build_opener")
     def test_timeout_remains_uncertain_without_sending_text_instead(self, build_opener):

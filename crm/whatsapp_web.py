@@ -58,7 +58,30 @@ def attachment_mime(upload, *, allow_video=False):
     return mime
 
 
-def send_in_whatsapp_web(profile, number, message, attachment=None):
+def send_in_whatsapp_web(profile, number, message, attachment=None, *, manual=False):
+    if os.environ.get("WHATSAPP_SIMULATION_ONLY") == "1" or (
+            settings.configured and getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)):
+        return SendResult("info", SIMULATION_NOTICE)
+    if not settings.configured or not getattr(settings, "WHATSAPP_LOCAL_TOOLS_ALLOWED", False):
+        return SendResult("error", "O envio pelo navegador está desativado neste ambiente.")
+    from .dispatch import DispatchBlocked, MESSAGES, run_dispatch
+    detail = {}
+
+    def send():
+        result = _send_in_whatsapp_web_untracked(profile, number, message, attachment)
+        detail["result"] = result
+        status = {"success": "sent", "error": "failed", "info": "unknown"}.get(result.tone, "unknown")
+        return status, None, "" if status == "sent" else "web_" + status
+    try:
+        _, _, error = run_dispatch("web", number, message, attachment, send, manual=manual)
+    except DispatchBlocked as exc:
+        return SendResult("info", MESSAGES.get(str(exc), str(exc)))
+    if error == "dispatch_result_not_saved":
+        return SendResult("info", "Resultado não registrado. Confira a conversa antes de repetir.")
+    return detail["result"]
+
+
+def _send_in_whatsapp_web_untracked(profile, number, message, attachment=None):
     if os.environ.get("WHATSAPP_SIMULATION_ONLY") == "1" or (
             settings.configured and getattr(settings, "WHATSAPP_SIMULATION_ONLY", False)):
         return SendResult("info", SIMULATION_NOTICE)

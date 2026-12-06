@@ -46,7 +46,7 @@ class Command(BaseCommand):
             except (DatabaseError, Delivery.DoesNotExist):
                 raise CommandError("processing_failed_review_before_retry") from None
             counts[result] += 1
-            if result in {"send_disabled", "unresolved_opt_out"}:
+            if result not in {Delivery.Status.SENT, "skipped"}:
                 break
         summary = " ".join(f"{status}={count}" for status, count in sorted(counts.items())) or "processed=0"
         self.stdout.write(f"{summary} reconciled={reconciled} pending_expired={expired}")

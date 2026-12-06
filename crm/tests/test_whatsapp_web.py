@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import Error
 
-from crm.whatsapp_web import SendResult, send_in_whatsapp_web
+from crm.whatsapp_web import SendResult, send_in_whatsapp_web, _send_in_whatsapp_web_untracked
 
 
 class WhatsAppBrowserLifecycleTests(TestCase):
@@ -23,7 +23,7 @@ class WhatsAppBrowserLifecycleTests(TestCase):
         self.sender.return_value = SendResult("success", "Envio sintético confirmado.")
 
     def test_normal_result_closes_context_once(self):
-        result = send_in_whatsapp_web("perfil-ficticio", "+5582999990001", "Teste")
+        result = _send_in_whatsapp_web_untracked("perfil-ficticio", "+5582999990001", "Teste")
 
         self.assertEqual(result, self.sender.return_value)
         self.sender.assert_called_once()
@@ -47,7 +47,7 @@ class WhatsAppBrowserLifecycleTests(TestCase):
                             mock.reset_mock()
                         self.sender.return_value = result
 
-                        actual = send_in_whatsapp_web("perfil-ficticio", "+5582999990001", "Teste")
+                        actual = _send_in_whatsapp_web_untracked("perfil-ficticio", "+5582999990001", "Teste")
 
                         self.assertEqual(actual, result)
                         self.sender.assert_called_once()
@@ -66,7 +66,7 @@ class WhatsAppBrowserLifecycleTests(TestCase):
                     startup = self.manager.start if stage == "driver" else self.launch
                     startup.side_effect = error_type("Falha sintética de inicialização")
 
-                    result = send_in_whatsapp_web("perfil-ficticio", "+5582999990001", "Teste")
+                    result = _send_in_whatsapp_web_untracked("perfil-ficticio", "+5582999990001", "Teste")
 
                     self.assertEqual(result.tone, "error")
                     self.assertIn("O Chrome não abriu", result.notice)
@@ -88,7 +88,7 @@ class WhatsAppBrowserLifecycleTests(TestCase):
                         mock.reset_mock()
 
                     with self.assertRaisesRegex(ValueError, "Falha sintética inesperada"):
-                        send_in_whatsapp_web("perfil-ficticio", "+5582999990001", "Teste")
+                        _send_in_whatsapp_web_untracked("perfil-ficticio", "+5582999990001", "Teste")
 
                     self.sender.assert_called_once()
                     self.context.close.assert_called_once()

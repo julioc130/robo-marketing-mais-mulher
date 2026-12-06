@@ -37,7 +37,8 @@ def configuration_error():
         return "missing_verify_token"
     if UnresolvedOptOut.objects.exists():
         return "unresolved_opt_out"
-    return ""
+    from .dispatch import control_error
+    return control_error()
 
 
 def _delivery_validation_error(delivery):
@@ -56,6 +57,8 @@ def _delivery_validation_error(delivery):
             delivery.preview_text != render_message(campaign.preview_text, customer)
             or delivery.template_name != campaign.template_name
             or delivery.template_language != campaign.template_language
+            or delivery.template_video_id != campaign.template_video_id
+            or delivery.template_video_uploaded_at != campaign.template_video_uploaded_at
             or delivery.template_parameters != [render_message(value, customer) for value in campaign.template_parameters]
         ):
             return "snapshot_changed"
@@ -66,11 +69,16 @@ def _delivery_validation_error(delivery):
 
 def _post_template(delivery):
     template = {"name": delivery.template_name, "language": {"code": delivery.template_language}}
+    components = []
+    if delivery.template_video_id:
+        components.append({"type": "header", "parameters": [{"type": "video", "video": {"id": delivery.template_video_id}}]})
     if delivery.template_parameters:
-        template["components"] = [{
+        components.append({
             "type": "body",
             "parameters": [{"type": "text", "text": value} for value in delivery.template_parameters],
-        }]
+        })
+    if components:
+        template["components"] = components
     payload = {
         "messaging_product": "whatsapp", "recipient_type": "individual",
         "to": delivery.destination.removeprefix("+"), "type": "template", "template": template,
@@ -90,6 +98,20 @@ def send_test_template(destination, phone_number_id, access_token):
 
 
 def _post_message(payload, phone_number_id, access_token, *, include_provider_code=False):
+    if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
+        return Delivery.Status.FAILED, None, "simulation_only"
+    from .dispatch import DispatchBlocked, run_dispatch
+    try:
+        return run_dispatch(
+            "meta", payload["to"], json.dumps(payload, ensure_ascii=False, sort_keys=True), None,
+            lambda: _post_message_untracked(payload, phone_number_id, access_token,
+                                             include_provider_code=include_provider_code),
+        )
+    except DispatchBlocked as exc:
+        return Delivery.Status.FAILED, None, str(exc)
+
+
+def _post_message_untracked(payload, phone_number_id, access_token, *, include_provider_code=False):
     if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
         return Delivery.Status.FAILED, None, "simulation_only"
     url = f"https://graph.facebook.com/{settings.WHATSAPP_API_VERSION}/{phone_number_id}/messages"
@@ -154,6 +176,11 @@ def send_delivery(delivery_id):
         )
         return Delivery.Status.CANCELED
     status, message_id, error = _post_template(delivery)
+    if error.startswith("dispatch_") and error != "dispatch_result_not_saved":
+        Delivery.objects.filter(pk=delivery.pk, status=Delivery.Status.SENDING).update(
+            status=Delivery.Status.PREPARED, attempted_at=None, error_code=error, updated_at=timezone.now(),
+        )
+        return error
     try:
         with transaction.atomic():
             current = Delivery.objects.select_for_update().get(pk=delivery.pk)

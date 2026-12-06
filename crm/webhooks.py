@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from .models import ContactPermission, Customer, Delivery, PendingStatus, ProcessedOptOut, UnresolvedOptOut
+from .models import ContactPermission, Customer, Delivery, PendingStatus, ProcessedOptOut, UnresolvedOptOut, DispatchAttempt, DispatchControl, CampaignQueue
 from .validation import normalize_phone
 
 MAX_BODY_SIZE = 1024 * 1024
@@ -62,19 +62,32 @@ def reconcile_status(message_id):
     if not _valid_message_id(message_id):
         return 0
     with transaction.atomic():
+        # Mesmo ordenamento de locks do remetente e da revisão manual.
+        control, _ = DispatchControl.objects.get_or_create(pk=1)
+        control = DispatchControl.objects.select_for_update().get(pk=1)
         pending = PendingStatus.objects.select_for_update().filter(provider_message_id=message_id).first()
         if not pending:
             return 0
         delivery = Delivery.objects.select_for_update().filter(provider_message_id=message_id).first()
-        if not delivery:
+        attempt = DispatchAttempt.objects.select_for_update().filter(provider_message_id=message_id).first()
+        if not delivery and not attempt:
             return 0
-        if (
-            delivery.status not in {Delivery.Status.PREPARED, Delivery.Status.CANCELED}
-            and STATUS_ORDER.get(pending.status, 0) > STATUS_ORDER.get(delivery.status, 0)
-        ):
-            delivery.error_code = "provider_failed" if pending.status == Delivery.Status.FAILED else ""
-            delivery.status = pending.status
-            delivery.save(update_fields=["status", "error_code", "updated_at"])
+        failed = False
+        for record in (delivery, attempt):
+            if record is None:
+                continue
+            if (record.status not in {Delivery.Status.PREPARED, Delivery.Status.CANCELED}
+                    and STATUS_ORDER.get(pending.status, 0) > STATUS_ORDER.get(record.status, 0)):
+                record.error_code = "provider_failed" if pending.status == Delivery.Status.FAILED else ""
+                record.status = pending.status
+                record.save(update_fields=["status", "error_code", "updated_at"])
+                failed |= pending.status == Delivery.Status.FAILED
+        if failed:
+            control.paused = True
+            control.manual_enabled = False
+            control.reason = "A Meta informou falha por webhook; revisão necessária antes de retomar."
+            control.save(update_fields=["paused", "manual_enabled", "reason", "updated_at"])
+            CampaignQueue.objects.filter(status=CampaignQueue.Status.RUNNING).update(status=CampaignQueue.Status.PAUSED, reason="provider_failed")
         pending.delete()
     return 1
 
