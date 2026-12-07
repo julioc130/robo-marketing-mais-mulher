@@ -3,6 +3,11 @@
 from django.db import migrations, models
 
 
+def ensure_postgresql_binary_collation(apps, schema_editor):
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute('CREATE COLLATION IF NOT EXISTS "utf8mb4_bin" FROM "C"')
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,6 +15,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(ensure_postgresql_binary_collation, migrations.RunPython.noop),
         migrations.AlterField(
             model_name='delivery',
             name='provider_message_id',

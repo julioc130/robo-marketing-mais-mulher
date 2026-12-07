@@ -5,7 +5,7 @@ COPY requirements-core.txt requirements-mysql.txt requirements-production.txt ./
 RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r requirements-production.txt
 
 FROM python:3.12-slim-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends libmariadb3 ca-certificates && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 10001 app
+RUN apt-get update && apt-get install -y --no-install-recommends libmariadb3 libpq5 ca-certificates && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 10001 app
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PORT=10000
 WORKDIR /app
 RUN chown app:app /app

@@ -89,11 +89,13 @@ Ela é recusada em simulação, com reserva em andamento, tentativas incertas ou
 
 ## Preparação da hospedagem
 
-`render.yaml` descreve somente o serviço web, com publicação automática desativada. Ele usa plano Starter, que gera cobrança quando criado; nenhum recurso foi criado nesta etapa. O MySQL precisa existir e ser configurado separadamente. Não usar plano gratuito para operação comercial contínua.
+`render.yaml` prepara a homologação com um Web Service Free e um Render PostgreSQL Free, com deploy automático desativado. O banco usa a rede interna e o painel fica em simulação. Use dados de teste. O PostgreSQL Free tem 1 GB e expira após 30 dias.
+
+Para um Web Service já criado, use o plano Free e configure `DATABASE_URL` com a URL interna do PostgreSQL da mesma região. Defina `DJANGO_BOOTSTRAP_DATABASE=1` para rodar as migrações e criar a tabela de cache na inicialização. Para criar o primeiro administrador, informe `DJANGO_SUPERUSER_USERNAME` e `DJANGO_SUPERUSER_PASSWORD` nos segredos do Render. Depois de confirmar o acesso, remova a variável de senha do serviço.
 
 - Runtime: Docker, com Python 3.12 e MySQL client library.
 - Produção: `DJANGO_PRODUCTION=1`, `DJANGO_DEBUG=0` e chave própria forte em `DJANGO_SECRET_KEY`.
-- Banco: `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_HOST`, `MYSQL_PORT`. Se houver TLS externo, configurar `MYSQL_SSL_CA` apontando ao certificado privado fornecido pelo provedor, com verificação de identidade.
+- Banco da homologação: `DATABASE_URL` em formato PostgreSQL com TLS. Sem essa variável, continuam disponíveis `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_HOST` e `MYSQL_PORT`. Para MySQL externo com TLS, use `MYSQL_SSL_CA` com verificação de identidade.
 - Hosts: `RENDER_EXTERNAL_HOSTNAME` é acrescentado automaticamente. Para domínio próprio, definir `DJANGO_ALLOWED_HOSTS` e `DJANGO_CSRF_TRUSTED_ORIGINS` com o host e a origem HTTPS exatos; nunca `*`.
 - HTTPS: o cabeçalho de proxy só é aceito quando `RENDER=true`. Não ativar essa confiança em servidor diretamente exposto sem proxy que saneie o cabeçalho.
 - Arquivos estáticos: coletados na imagem e servidos pelo WhiteNoise. Nenhum vídeo comercial ou dump entra na imagem.

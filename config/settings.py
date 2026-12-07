@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -90,8 +91,27 @@ if MYSQL_SSL_CA:
         raise ImproperlyConfigured("O certificado CA do MySQL não está disponível.")
     DATABASES["default"]["OPTIONS"]["ssl"] = {"ca": MYSQL_SSL_CA}
     DATABASES["default"]["OPTIONS"]["ssl_mode"] = "VERIFY_IDENTITY"
-if not DEBUG and not DATABASES["default"]["PASSWORD"]:
-    raise ImproperlyConfigured("Defina MYSQL_PASSWORD para executar fora do desenvolvimento.")
+postgres_url = os.environ.get("DATABASE_URL", "").strip()
+if postgres_url:
+    try:
+        parts = urlsplit(postgres_url)
+        options = parse_qs(parts.query)
+        if (parts.scheme not in {"postgres", "postgresql"} or not parts.hostname or not parts.username
+                or not parts.password or not parts.path.strip("/") or parts.fragment or options.keys() - {"sslmode"}):
+            raise ValueError
+        sslmode, = options.get("sslmode", ["require"])
+        if sslmode not in {"require", "verify-ca", "verify-full"}:
+            raise ValueError
+        DATABASES["default"].update(
+            ENGINE="django.db.backends.postgresql", NAME=unquote(parts.path.lstrip("/")),
+            USER=unquote(parts.username), PASSWORD=unquote(parts.password),
+            HOST=parts.hostname, PORT=parts.port or 5432,
+            OPTIONS={"connect_timeout": 5, "sslmode": sslmode},
+        )
+    except ValueError:
+        raise ImproperlyConfigured("Configure DATABASE_URL com uma URL PostgreSQL válida e TLS.") from None
+elif not DEBUG and not DATABASES["default"]["PASSWORD"]:
+    raise ImproperlyConfigured("Defina MYSQL_PASSWORD ou DATABASE_URL para executar fora do desenvolvimento.")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
