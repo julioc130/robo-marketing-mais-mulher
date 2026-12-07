@@ -68,13 +68,13 @@
       {% if automatic %}{{ form.attachment.errors }}{% endif %}
       <div class="form-field">{{ form.message.as_field_group }}</div>
       {% if automatic %}
-      {% if evolution and not evolution_configured %}
+      {% if evolution and not evolution_configured and not queue_enabled %}
       <p class="notice info" id="evolution-setup">Envio indisponível. Preencha a configuração da Evolution no arquivo .env privado e reinicie o painel.</p>
       <button class="primary" type="submit" disabled aria-describedby="evolution-setup">Aguardando configuração</button>
       {% elif groups_requested and not has_groups %}
       <button class="primary" type="submit" disabled>Aguardando grupos</button>
       {% else %}
-      <button class="primary" type="submit">{% if simulation_only %}Simular envio{% else %}Enviar pelo WhatsApp{% endif %}</button>
+      <button class="primary" type="submit">{% if simulation_only %}Simular envio{% elif queue_enabled %}Adicionar à fila{% else %}Enviar pelo WhatsApp{% endif %}</button>
       {% endif %}
       <p class="notice info" data-send-status role="status" hidden>{% if simulation_only %}Conferindo os dados da simulação.{% elif evolution %}Aguardando a resposta da Evolution API.{% else %}Abrindo o WhatsApp Web no Chrome. Se aparecer um QR Code, vincule sua conta e aguarde o resultado aqui.{% endif %}</p>
       <p class="notice error" data-prepare-error role="alert" hidden>O painel perdeu a resposta. Confira a conversa antes de tentar novamente.</p>
@@ -86,6 +86,29 @@
       {% if not whatsapp_url %}<p>Use seu número ou um contato que autorizou o teste.</p>{% endif %}
       {% endif %}
     </form>
+    {% if queue_enabled %}
+    <section aria-label="Fila individual">
+      <h2>Fila individual</h2>
+      <p>Os itens aguardam o processador, a conexão e o intervalo configurado.</p>
+      {% if queue_control.next_allowed_at %}<p>Próximo horário permitido {{ queue_control.next_allowed_at|date:"d/m H:i:s" }}.</p>{% endif %}
+      <p><a href="{% url 'whatsapp_test' %}">Atualizar fila</a></p>
+      <ul>
+        {% for item in queue_items %}
+        <li>
+          <strong>#{{ item.pk }} · {{ item.destination }} · {{ item.get_status_display }}</strong>
+          {% if item.attachment_name %}<span>{{ item.attachment_name }}</span>{% endif %}
+          {% if item.notice %}<p>{{ item.notice }}</p>{% endif %}
+          {% if item.status == "pending" %}
+          <form method="post">
+            {% csrf_token %}
+            <button class="wa-account-secondary" type="submit" name="cancel_queue_item" value="{{ item.pk }}">Cancelar pendente</button>
+          </form>
+          {% endif %}
+        </li>
+        {% empty %}<li>Nenhum item na fila.</li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
     {% if whatsapp_url %}</details>{% endif %}
   </section>
   <section class="panel operation-panel preview-card">

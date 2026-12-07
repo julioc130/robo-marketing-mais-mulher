@@ -15,7 +15,8 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from .evolution import evolution_groups, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
-from .models import Delivery
+from .evolution_queue import enqueue
+from .models import Delivery, DispatchControl, EvolutionQueueItem
 from .validation import normalize_phone
 from .whatsapp import send_test_template
 from .whatsapp_web import MAX_ATTACHMENT_BYTES, SIMULATION_NOTICE, SendResult, attachment_mime, send_in_whatsapp_web
@@ -142,6 +143,15 @@ def whatsapp_web_test(request):
     group_link = evolution and local_evolution_url(settings.EVOLUTION_API_URL) and not settings.EVOLUTION_TEST_NUMBERS
     groups_requested = evolution and request.GET.get("grupos") == "1"
     manual_group = group_link and request.GET.get("grupos") == "id"
+    queue_enabled = evolution and settings.EVOLUTION_MANUAL_QUEUE_ENABLED and not (groups_requested or manual_group)
+    queue_items = EvolutionQueueItem.objects.filter(user=request.user).defer("attachment") if queue_enabled else None
+    if request.method == "POST" and queue_enabled and "cancel_queue_item" in request.POST:
+        item_id = request.POST["cancel_queue_item"]
+        if item_id.isascii() and item_id.isdecimal() and len(item_id) <= 18:
+            queue_items.filter(pk=item_id, status=EvolutionQueueItem.Status.PENDING).update(
+                status=EvolutionQueueItem.Status.CANCELED, pending_key=None, attachment=None,
+            )
+        return redirect("whatsapp_test")
     groups = evolution_groups() if groups_requested and not settings.EVOLUTION_TEST_NUMBERS else None
     data = request.POST.copy() if request.method == "POST" else None
     if data is not None and not automatic:
@@ -167,6 +177,8 @@ def whatsapp_web_test(request):
         message = form.cleaned_data["message"]
         if automatic:
             send = partial(send_evolution_test, manual=True) if evolution else partial(send_in_whatsapp_web, profile, manual=True)
+            if queue_enabled:
+                send = partial(enqueue, request.user)
             send_result = _send_web_test(request, send, form.cleaned_data)
         else:
             params = urlencode({"phone": number.removeprefix("+"), "text": message})
@@ -181,6 +193,9 @@ def whatsapp_web_test(request):
         "whatsapp_url": whatsapp_url,
         "automatic": automatic,
         "evolution": evolution,
+        "queue_enabled": queue_enabled,
+        "queue_items": queue_items.order_by("-pk")[:20] if queue_enabled else [],
+        "queue_control": DispatchControl.objects.filter(pk=1).first() if queue_enabled else None,
         "group_link": group_link,
         "manual_group": manual_group,
         "groups_requested": groups_requested,

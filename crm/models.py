@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from django.conf import settings
+
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models, transaction
@@ -286,3 +288,24 @@ class CampaignQueue(models.Model):
     class Meta:
         verbose_name = "execução de campanha"
         verbose_name_plural = "execuções de campanha"
+
+
+class EvolutionQueueItem(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Aguardando envio"
+        PROCESSING = "processing", "Processando"
+        SENT = "sent", "Aceito pela Evolution"
+        FAILED = "failed", "Falhou"
+        UNKNOWN = "unknown", "Conferência necessária"
+        CANCELED = "canceled", "Cancelado"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    sender = models.CharField(max_length=16)
+    destination = models.CharField(max_length=16)
+    message = models.TextField()
+    attachment_name = models.CharField(max_length=255, blank=True)
+    attachment = models.BinaryField(null=True)
+    pending_key = models.CharField(max_length=64, unique=True, null=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    notice = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

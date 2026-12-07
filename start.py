@@ -63,16 +63,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8769, help="Porta local (padrão: 8769)")
     parser.add_argument("--base-local", action="store_true", help="Use a base persistente .local/painel.sqlite3.")
+    parser.add_argument("--evolution-worker", action="store_true", help="Processa a fila Evolution da base local.")
     args = parser.parse_args()
+    if args.evolution_worker and not args.base_local:
+        parser.error("--evolution-worker requer --base-local.")
     if not 1 <= args.port <= 65535:
         parser.error("A porta deve estar entre 1 e 65535.")
 
     address = f"127.0.0.1:{args.port}"
-    with socket.socket() as probe:
-        probe.settimeout(0.5)
-        if probe.connect_ex(("127.0.0.1", args.port)) == 0:
-            print(f"Porta {args.port} em uso. Se o painel já estiver rodando, abra http://{address}/painel/.")
-            return
+    if not args.evolution_worker:
+        with socket.socket() as probe:
+            probe.settimeout(0.5)
+            if probe.connect_ex(("127.0.0.1", args.port)) == 0:
+                print(f"Porta {args.port} em uso. Se o painel já estiver rodando, abra http://{address}/painel/.")
+                return
 
     try:
         import django
@@ -88,7 +92,9 @@ def main():
 
     env_file = Path(__file__).with_name(".env")
     local_keys = {"WHATSAPP_SENDER_NUMBER", "EVOLUTION_TEST_ENABLED", "EVOLUTION_API_URL",
-                  "EVOLUTION_API_KEY", "EVOLUTION_INSTANCE", "EVOLUTION_TEST_NUMBERS"}
+                  "EVOLUTION_API_KEY", "EVOLUTION_INSTANCE", "EVOLUTION_TEST_NUMBERS",
+                  "EVOLUTION_ALLOW_FAILED_MANUAL_RETRY", "WHATSAPP_SIMULATION_ONLY",
+                  "WHATSAPP_DISPATCH_INTERVAL_SECONDS", "EVOLUTION_MANUAL_QUEUE_ENABLED"}
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8-sig").splitlines():
             key, _, value = line.partition("=")
@@ -124,6 +130,9 @@ def main():
         django.setup()
         try:
             call_command("migrate", interactive=False, verbosity=0)
+            if args.evolution_worker:
+                call_command("process_evolution_queue", execute=True)
+                return
             if not args.base_local:
                 seed_demo()
             else:

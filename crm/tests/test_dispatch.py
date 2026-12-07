@@ -99,6 +99,22 @@ class DispatchSafetyTests(TestCase):
             self.dispatch()
         self.send.assert_not_called()
 
+    @override_settings(EVOLUTION_ALLOW_FAILED_MANUAL_RETRY=True)
+    def test_manual_retry_keeps_failed_attempt_and_blocks_further_duplicates(self):
+        self.release()
+        self.dispatch(send=Mock(return_value=("failed", None, "evolution_failed")))
+        call_command("dispatch_control", "manual-resume", confirm_review=True, stdout=StringIO())
+        for expected in ["sent", "dispatch_duplicate"]:
+            DispatchControl.objects.filter(pk=1).update(next_allowed_at=timezone.now())
+            args = ("evolution", self.phone, "Conteúdo sintético", None, self.send)
+            if expected == "sent":
+                self.assertEqual(run_dispatch(*args, manual=True)[0], expected)
+            else:
+                with self.assertRaisesRegex(DispatchBlocked, expected):
+                    run_dispatch(*args, manual=True)
+        self.assertEqual(list(DispatchAttempt.objects.order_by("pk").values_list("status", flat=True)), ["failed", "sent"])
+        self.send.assert_called_once()
+
     def test_uncertain_or_failed_response_latches_pause(self):
         self.release()
         self.send.return_value = ("unknown", None, "network_uncertain")

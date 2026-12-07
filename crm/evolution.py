@@ -181,7 +181,7 @@ def evolution_groups():
         return None
 
 
-def send_evolution_test(number, message, attachment=None, *, manual=False):
+def send_evolution_test(number, message, attachment=None, *, manual=False, continue_on_failure=False):
     if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
         return SendResult("info", SIMULATION_NOTICE)
     if not getattr(settings, "WHATSAPP_LOCAL_TOOLS_ALLOWED", False):
@@ -198,7 +198,8 @@ def send_evolution_test(number, message, attachment=None, *, manual=False):
         status = {"success": "sent", "error": "failed", "info": "unknown"}.get(result.tone, "unknown")
         return status, ids[0] if ids else None, "" if status == "sent" else "evolution_" + status
     try:
-        _, _, error = run_dispatch("evolution", number, message, attachment, send, manual=manual)
+        _, _, error = run_dispatch("evolution", number, message, attachment, send, manual=manual,
+                                   continue_on_failure=continue_on_failure)
     except DispatchBlocked as exc:
         return SendResult("info", MESSAGES.get(str(exc), str(exc)))
     if error == "dispatch_result_not_saved":

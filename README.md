@@ -104,6 +104,9 @@ docker compose -f compose.evolution.yml up -d --wait
 | Variável | Valor |
 | --- | --- |
 | `EVOLUTION_TEST_ENABLED` | `1` para usar a Evolution em **Testar WhatsApp**. |
+| `EVOLUTION_MANUAL_QUEUE_ENABLED` | `1` troca o envio individual imediato por uma fila persistente para números. O processador é iniciado separadamente. |
+| `WHATSAPP_DISPATCH_INTERVAL_SECONDS` | Intervalo entre envios em segundos, com mínimo de 60. Com `60`, o teto teórico é de 60 tentativas por hora. Com `120`, são até 30. O tempo da resposta, as pausas e as validações podem reduzir o total. |
+| `EVOLUTION_ALLOW_FAILED_MANUAL_RETRY` | `1` para permitir uma nova tentativa individual com o mesmo conteúdo após falha registrada sem ID do provedor. Exige liberação individual e respeita o intervalo de 60 segundos. |
 | `EVOLUTION_API_URL` | `http://127.0.0.1:18080`. |
 | `EVOLUTION_API_KEY` | Chave privada gerada para a Evolution local. |
 | `EVOLUTION_DB_PASSWORD` | Senha privada do PostgreSQL local, em hexadecimal. |
@@ -112,6 +115,12 @@ docker compose -f compose.evolution.yml up -d --wait
 | `EVOLUTION_TEST_NUMBERS` | Lista opcional de números da equipe em formato internacional, separados por vírgulas. Quando a lista está preenchida, o teste fica restrito a esses números e o modo de grupos fica indisponível. |
 
 O `start.py` lê as variáveis de integração do `.env`. Variáveis já definidas no ambiente do processo têm precedência. O Docker usa o mesmo arquivo para as credenciais da Evolution e do PostgreSQL.
+
+### Fila individual da Evolution
+
+Com `EVOLUTION_MANUAL_QUEUE_ENABLED=1`, abra **Testar WhatsApp** e clique em **Adicionar à fila**. O painel aceita itens durante o intervalo ou enquanto o WhatsApp estiver desconectado. A lista mostra o estado, o último resultado e permite cancelar pendências.
+
+O comando `py start.py --base-local --evolution-worker` inicia o processador local no Windows e pode realizar envios reais quando o envio individual estiver liberado. Execute em outro terminal enquanto o painel estiver aberto. A fila respeita `WHATSAPP_DISPATCH_INTERVAL_SECONDS`, a revisão operacional e as validações do envio individual. Use um número autorizado da equipe no teste. A fila de campanhas Meta é operada separadamente.
 
 ### Vincular, testar e sair da conta
 
@@ -201,7 +210,11 @@ O agente é uma skill do Codex para analisar a conta de anúncios da Mais Mulher
 
 O acesso é concedido pela conexão do Supermetrics. A equipe pode compartilhar o ID da conta para confirmar a seleção. Mantenha credenciais, tokens e links de autenticação gerados para a sessão fora do Git.
 
-Para medir a qualidade da captação, inclua uma pergunta de profissão no formulário ou na conversa. Com os contatos qualificados e atribuídos aos anúncios, a equipe pode acompanhar o custo por cabeleireiro ou responsável por salão confirmado. A primeira análise com dados reais depende da autorização da conta.
+Para medir a qualidade da captação, inclua uma pergunta de profissão no formulário ou na conversa. Com os contatos qualificados e atribuídos aos anúncios, a equipe pode acompanhar o custo por cabeleireiro ou responsável por salão confirmado.
+
+### Analisar com o acesso pelo Instagram
+
+Se a conexão automática estiver pendente, abra o relatório disponível na Meta e exporte CSV ou XLSX. Inclua campanha, conjunto ou anúncio, período, valor gasto, conversas iniciadas e alcance quando disponíveis. Para revisar segmentação, anexe também capturas da configuração dos conjuntos. Abra o projeto no Codex, anexe os dados e peça `$mais-mulher-meta-ads Analise este relatório e priorize melhorias para captar cabeleireiros.` O agente usa o material fornecido em cada análise.
 
 ## Desenvolvimento com MySQL
 

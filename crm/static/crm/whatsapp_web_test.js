@@ -195,6 +195,7 @@ nextPage.addEventListener("click", () => renderPdfPage(pageNumber + 1));
 
 // Keep the selected File and its preview when updating the panel after the request.
 testPanel.addEventListener("submit", async (event) => {
+  if (event.target.querySelector('[name="cancel_queue_item"]')) return;
   if (!automatic && !attachment && !submitting) return;
   event.preventDefault();
   if (submitting) return;

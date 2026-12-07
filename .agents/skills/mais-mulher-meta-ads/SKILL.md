@@ -5,13 +5,19 @@ description: Analisa a conta de anúncios da Mais Mulher no Meta Ads, revisa cam
 
 # Agente de tráfego da Mais Mulher
 
-Opere sob demanda em modo de leitura. Use a conexão Meta Ads do Supermetrics para a análise.
+Opere sob demanda em modo de leitura. Use o Meta Ads do Supermetrics quando a conta estiver acessível. Analise diretamente os relatórios e capturas da Meta fornecidos pelo usuário quando a conexão estiver indisponível.
 
 ## Identificar a conta
 
 1. Consulte a fonte Facebook Ads (`FA`). Se a conexão exigir autenticação, entregue o link de login retornado pelo conector.
 2. Busque a conta Mais Mulher entre as contas acessíveis. Use exclusivamente o ID confirmado pelo usuário ou uma correspondência inequívoca. Se houver ambiguidade, peça o ID da conta de anúncios.
 3. Leia o contexto comercial salvo para essa conta. Use a moeda, o fuso, a atribuição e os objetivos relevantes antes de comparar resultados.
+
+## Analisar um relatório exportado
+
+- Identifique conta, período, moeda e nível do relatório. Se o usuário fornecer arquivos de campanha, conjunto e anúncio, analise cada nível separadamente para evitar somar os mesmos gastos e resultados duas vezes.
+- Para campanhas de mensagens, calcule custo por conversa dividindo gasto por conversas iniciadas. Use o custo por profissional confirmado apenas com contagens de qualificação atribuíveis ao anúncio. Trate valores vazios como indisponíveis e denominadores zerados como custo não calculável.
+- Use as capturas dos conjuntos para verificar público, cidades e posicionamentos. Registre como pendente qualquer configuração ausente. Se houver só um período, analise os resultados disponíveis sem estimar tendência.
 
 ## Revisar campanhas e público
 
