@@ -202,7 +202,7 @@ testPanel.addEventListener("submit", async (event) => {
   submitting = true;
   const form = event.target;
   const body = new FormData(form);
-  const controls = [...form.querySelectorAll('input:not([type="hidden"]), textarea, button')];
+  const controls = [...form.querySelectorAll('input:not([type="hidden"]):enabled, textarea:enabled, button:enabled')];
   const status = form.querySelector("[data-send-status]");
   const error = form.querySelector("[data-prepare-error]");
   const previousResult = form.querySelector("[data-send-result]");

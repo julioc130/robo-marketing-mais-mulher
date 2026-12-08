@@ -682,3 +682,35 @@ tbody small { display: block; margin-top: 2px; color: var(--muted); font-weight:
   margin: 0;
   accent-color: #79304f;
 }
+
+.dispatch-contact > span {
+  display: grid;
+  gap: .2rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.dispatch-contact-reason {
+  color: #75455a;
+  max-width: 36%;
+}
+
+.dispatch-chat-body .dispatch-bubble {
+  width: min(100%, 34rem);
+  max-width: 100%;
+  white-space: normal;
+}
+
+.dispatch-bubble .web-test-attachment {
+  margin-top: 0;
+}
+
+.dispatch-bubble #whatsapp-message-preview {
+  margin: .65rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.dispatch-bubble #whatsapp-message-preview:empty {
+  display: none;
+}

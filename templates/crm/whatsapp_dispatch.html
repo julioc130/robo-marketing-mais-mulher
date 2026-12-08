@@ -23,9 +23,18 @@
         <legend>Selecione os contatos</legend>
         <small>Até 10 salões verificados e com autorização vigente para receber mensagens.</small>
         {{ form.recipients.errors }}
-        {% if form.recipients.field.queryset %}
-        <div class="dispatch-contact-list">{{ form.recipients }}</div>
-        {% else %}<p>Nenhum contato autorizado disponível. Confira a Base de salões.</p>{% endif %}
+        {% if recipient_rows %}
+        <div class="dispatch-contact-list">
+          {% for row in recipient_rows %}
+          <label class="dispatch-contact">
+            <input type="checkbox" name="recipients" value="{{ row.contact.pk }}"{% if row.reason %} disabled{% elif row.selected %} checked{% endif %}>
+            <span><strong>{{ row.contact.name }}</strong><small>{{ row.contact.phone }}{% if row.contact.city %} · {{ row.contact.city }}{% endif %}</small></span>
+            {% if row.reason %}<small class="dispatch-contact-reason">{{ row.reason }}</small>{% endif %}
+          </label>
+          {% endfor %}
+        </div>
+        {% else %}<p>Ainda não há salões com telefone cadastrado.</p>{% endif %}
+        <a class="text-link" href="{% url 'admin:crm_customer_changelist' %}">Abrir Base de salões →</a>
       </fieldset>
       {% else %}<div class="form-field">{{ form.phone.as_field_group }}</div>{% endif %}
       <div class="form-field" id="whatsapp-test-attachment-field">
@@ -50,10 +59,14 @@
   </section>
   <section class="panel operation-panel preview-card">
     <h2>Prévia da mensagem</h2>
-    {% include "crm/whatsapp_attachment_preview.html" with allow_video=True only %}
     <div class="chat">
       <div class="chat-header"><span class="chat-avatar" aria-hidden="true">M</span><strong>Mais Mulher Cosméticos</strong></div>
-      <div class="chat-body"><p class="bubble" id="whatsapp-message-preview">{{ form.message.value|default_if_none:"" }}</p></div>
+      <div class="chat-body dispatch-chat-body">
+        <div class="bubble dispatch-bubble">
+          {% include "crm/whatsapp_attachment_preview.html" with allow_video=True only %}
+          <p id="whatsapp-message-preview">{{ form.message.value|default_if_none:"" }}</p>
+        </div>
+      </div>
     </div>
   </section>
 </div>

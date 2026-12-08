@@ -28,8 +28,10 @@ class DispatchComposerTests(TestCase):
         self.assertNotContains(page, WEB_TEST_MESSAGE)
         response = self.client.post(self.url, {
             "phone": "+5582999990001", "message": "Olá, salão!", "ticket": page.context["send_ticket"],
+            "attachment": SimpleUploadedFile("catalogo.pdf", b"%PDF-1.7\n", "application/pdf"),
         })
         self.assertEqual(response.context["send_result"].tone, "info")
+        self.assertContains(response, "Anexo validado: catalogo.pdf")
         send.assert_not_called()
 
     @override_settings(WHATSAPP_SIMULATION_ONLY=False, WHATSAPP_LOCAL_TOOLS_ALLOWED=True,
@@ -42,13 +44,18 @@ class DispatchComposerTests(TestCase):
         ContactPermission.objects.create(customer=allowed, destination=allowed.phone, allowed=True, source="Cadastro de teste")
         page = self.client.get(url)
         self.assertContains(page, allowed.name)
-        self.assertNotContains(page, other.name)
+        self.assertContains(page, other.name)
+        self.assertContains(page, "Sem autorização vigente")
+        self.assertContains(page, f'name="recipients" value="{other.pk}" disabled')
         data = {"recipients": [other.pk], "message": "Olá!", "ticket": page.context["send_ticket"]}
         self.assertTrue(self.client.post(url, data).context["form"].errors)
         self.assertFalse(EvolutionQueueItem.objects.exists())
-        self.client.post(url, {**data, "recipients": [allowed.pk]})
+        pdf = b"%PDF-1.7\n"
+        self.client.post(url, {**data, "recipients": [allowed.pk],
+                               "attachment": SimpleUploadedFile("catalogo.pdf", pdf, "application/pdf")})
         item = EvolutionQueueItem.objects.get()
         self.assertEqual((item.destination, item.customer_id_at_enqueue), (allowed.phone, allowed.pk))
+        self.assertEqual((item.attachment_name, bytes(item.attachment), item.message), ("catalogo.pdf", pdf, "Olá!"))
 
 
 class WhatsAppWebTest(TestCase):

@@ -129,12 +129,29 @@ class BatchDispatchForm(DispatchMessageForm):
         permitted = ContactPermission.objects.filter(customer_id=OuterRef("pk"), destination=OuterRef("phone"),
                                                      allowed=True, revoked_at__isnull=True)
         duplicate = Customer.objects.filter(phone=OuterRef("phone")).exclude(pk=OuterRef("pk"))
-        contacts = Customer.objects.filter(identity_verified=True, blocked=False).exclude(phone="").filter(
-            Exists(permitted), ~Exists(duplicate))
+        self.contacts = Customer.objects.exclude(phone="").annotate(
+            has_permission=Exists(permitted), shared_phone=Exists(duplicate),
+        )
+        contacts = self.contacts.filter(identity_verified=True, blocked=False, has_permission=True, shared_phone=False)
         if settings.EVOLUTION_TEST_NUMBERS:
             contacts = contacts.filter(phone__in=settings.EVOLUTION_TEST_NUMBERS)
         self.fields["recipients"].queryset = contacts
-        self.fields["recipients"].label_from_instance = lambda contact: f"{contact.name} · {contact.phone}"
+
+    def recipient_rows(self):
+        selected = {str(pk) for pk in (self["recipients"].value() or [])}
+        for contact in self.contacts:
+            reason = ""
+            if contact.blocked:
+                reason = "Não contatar"
+            elif not contact.identity_verified:
+                reason = "Identidade a conferir"
+            elif contact.shared_phone:
+                reason = "Telefone compartilhado"
+            elif not contact.has_permission:
+                reason = "Sem autorização vigente"
+            elif settings.EVOLUTION_TEST_NUMBERS and contact.phone not in settings.EVOLUTION_TEST_NUMBERS:
+                reason = "Fora da lista de teste"
+            yield {"contact": contact, "reason": reason, "selected": str(contact.pk) in selected}
 
     def clean(self):
         data = super().clean()
@@ -192,10 +209,13 @@ def whatsapp_dispatch(request):
             else:
                 send = partial(send_evolution_test, manual=True)
             result = _send_web_test(request, send, data)
+            if result.notice == SIMULATION_NOTICE and data["attachment"]:
+                result = SendResult("info", f"{SIMULATION_NOTICE} Anexo validado: {data['attachment'].name}.")
     ticket = signing.dumps({"user": request.user.pk, "nonce": uuid4().hex}, salt=WEB_TICKET_SALT)
     return render(request, "crm/whatsapp_dispatch.html", {
         "form": form, "batch": batch, "available": available, "queue_enabled": queue_enabled,
         "send_result": result, "send_ticket": ticket,
+        "recipient_rows": list(form.recipient_rows()) if batch else [],
     })
 
 
