@@ -1,6 +1,30 @@
 # Mais Mulher Cosméticos
 
-## Preparação para publicação e segurança dos envios
+O robô de marketing da Mais Mulher reúne a base de salões, a preparação de campanhas, os testes de WhatsApp e o histórico de envios em um painel Django. O público comercial é formado por cabeleireiros e outros profissionais da beleza.
+
+## Resumo do que fizemos
+
+| Área | Entrega |
+| --- | --- |
+| Prospecção | Levantamentos regionais em planilhas e extensão do Chrome para pré-preencher cadastros a partir do Google Maps ou do site do salão. A pesquisa e a verificação de CNPJ em massa ainda dependem de operação externa ao painel. |
+| Base de salões | Cadastro com localização e dados de contato, evidências, revisão profissional e opção **Não contatar**. Importação CSV/XLSX e Google Forms com prévia e confirmação antes de gravar. |
+| Painel | Estúdio de campanhas, base, importação, fila e telas de configuração e teste do WhatsApp. Inclui a prévia de mensagens, imagens, PDF e vídeo MP4. |
+| WhatsApp local | Configuração da Evolution, pareamento, consulta de sessão, saída da conta e fila individual para o destinatário escolhido pelo operador. O fluxo pelo Chrome fica como alternativa local de teste. |
+| Controle de envios | Histórico persistente, bloqueio de duplicidade, processamento individual em sequência e pausa por falha ou resultado incerto. A pausa das campanhas é independente da liberação do envio individual. |
+| Campanhas | Segmentação da base por critérios comerciais e geográficos, prévia, fila, início e pausa. Há integração Meta com modelos, cabeçalho de vídeo e webhook. A operação real ainda precisa de homologação. |
+| Tráfego pago | Skill para revisar anúncios da Mais Mulher, sugerir melhorias de público e criativo e avaliar conversas qualificadas de profissionais da beleza. A leitura automática depende de acesso à conta de anúncios correta. |
+| Hospedagem | Serviço web Docker e PostgreSQL privado no Render Free. Painel público com login e WhatsApp em simulação. [Configuração de produção](README_PRODUCAO.md). |
+
+## Como o robô é usado
+
+1. **Importar contatos** para revisar a planilha, corrigir pendências e gravar os cadastros.
+2. **Base de salões** para conferir a identidade profissional e registrar a autorização de contato. A importação por si só não autoriza o envio.
+3. **Estúdio de campanhas → Rodar robô** para selecionar o público elegível e preparar a fila.
+4. **Fila de mensagens** para acompanhar o estado das entregas. Em **Testar WhatsApp**, o operador escolhe o destinatário, edita o texto e confere o anexo na prévia.
+
+[Abrir painel no Render](https://robo-marketing-mais-mulher.onrender.com/painel/) · [Instalar extensão](chrome-extension/README.md) · [Consultar agente de tráfego](.agents/skills/mais-mulher-meta-ads/SKILL.md)
+
+## Validação local antes da publicação
 
 O CRM foi atualizado e validado localmente em 05/12/2026. **Nenhum deploy no Render ou envio a clientes foi realizado nesta etapa.** Roteiro: [docs/render.md](docs/render.md). Resultados: [validação local](docs/validacao-local-2026-12-05.md).
 
@@ -10,7 +34,7 @@ O painel tem início/pausa da fila e processador dedicado, que não foi iniciado
 
 Django atualizado para **5.2.20**. **188 testes passaram** em base separada, com chamadas externas bloqueadas. Docker e HTTPS foram validados localmente com dados sintéticos. O painel local em `http://127.0.0.1:8769/painel/` permite envio individual pela Evolution após liberação explícita; a fila automática continua pausada e a API Meta desativada. Os resultados antigos registrados abaixo pertencem a versões anteriores.
 
-## Pendências atuais — 05/12/2026
+## Pendências operacionais
 
 | Prioridade | Pendência | Próxima entrega |
 | --- | --- | --- |
@@ -18,9 +42,9 @@ Django atualizado para **5.2.20**. **188 testes passaram** em base separada, com
 | Alta antes de automatizar | Escolher e homologar o transporte da campanha | A fila implementada usa a Meta. Configurar credenciais, modelo aprovado com vídeo e webhook HTTPS, e homologar com número da equipe. |
 | Alternativa ainda não implementada | Campanha automática pela Evolution | Adaptar o processador para a Evolution; manter autorização, histórico, bloqueio de duplicação, uma tentativa por vez, intervalo mínimo de 60 segundos e pausa por falha. Testar sem rede e depois com número da equipe, antes de autorizar clientes. Reconectar a Evolution ou remover uma pausa não implementa esse fluxo. |
 | Média | Envio para grupos | O formulário aceita ID de grupo, mas o controle persistente normaliza o destino como telefone e rejeita o ID. Corrigir e testar a validação específica, ou retirar a opção até estar disponível. O envio individual para telefone tem fluxo separado. |
-| Alta antes de publicar | Banco e acesso de produção | Escolher MySQL hospedado, validar TLS, restauração/migração e backup recorrente; configurar domínio, segredos e acesso administrativo próprio. Não copiar credenciais locais. |
+| Alta | Acesso e dados no Render | Completar e verificar o primeiro login. O PostgreSQL está disponível e começou vazio. Planejar a importação dos dados necessários e a continuidade antes de expirar o banco Free. |
 | Antes de operar fila hospedada | Processador contínuo | Configurar serviço separado para a fila e validar pausa, reinício e falhas; o blueprint atual cria somente o serviço web. |
-| Média | Revisão com João | Revisar a branch antes de integrar à main e autorizar uma publicação. O Render continua sem deploy autorizado. |
+| Média | Revisão com João | Revisar o ambiente publicado e alinhar o piloto com um destinatário de teste autorizado antes de habilitar envios. |
 | Evolução futura | Pesquisa e atendimento automáticos | Definir fonte de dados e orçamento para busca de salões; busca automática, integração Bagy e atendimento com IA não estão implementados. |
 
 A fila automática está pausada por decisão operacional. O formulário individual local está liberado separadamente. Uma tentativa falha ou incerta revoga novamente essa liberação. Aceitação pelo provedor não comprova entrega no celular. O intervalo de um minuto não garante ausência de restrições.

@@ -54,6 +54,7 @@ def whatsapp_settings(request):
         "has_webhook": bool(settings.WHATSAPP_APP_SECRET.strip() and settings.WHATSAPP_VERIFY_TOKEN.strip()),
         "send_enabled": settings.WHATSAPP_ENABLE_SEND,
         "demo_mode": getattr(settings, "CAMPAIGN_STUDIO_DEMO", False),
+        "production": settings.PRODUCTION,
         "evolution_test": evolution_test,
         "local_evolution": local_evolution,
         "evolution_sender": settings.WHATSAPP_SENDER_NUMBER if local_evolution else "",
