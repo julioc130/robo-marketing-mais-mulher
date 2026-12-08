@@ -33,7 +33,7 @@
       <a {% if route == "crm_delivery_changelist" or route == "send_one" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'admin:crm_delivery_changelist' %}">Fila de mensagens</a>
       {% endif %}
       {% if perms.crm.change_delivery %}
-      <a {% if route == "whatsapp_test" or route == "whatsapp_meta_test" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_test' %}">Testar WhatsApp</a>
+      <a {% if route == "whatsapp_dispatch" or route == "whatsapp_test" or route == "whatsapp_meta_test" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_dispatch' %}">Disparo de mensagens</a>
       {% endif %}
       {% if user.is_superuser %}
       <a {% if route == "whatsapp_settings" or route == "whatsapp_local_pairing" %}class="nav-current" aria-current="page"{% endif %} href="{% url 'whatsapp_settings' %}">Configurar WhatsApp</a>

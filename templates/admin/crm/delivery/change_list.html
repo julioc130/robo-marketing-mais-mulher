@@ -9,7 +9,7 @@
     <p>Acompanhe as mensagens preparadas e o status de cada envio.</p>
   </div>
   {% if perms.crm.change_delivery %}
-  <a class="primary" href="{% url 'whatsapp_test' %}">Testar WhatsApp <span aria-hidden="true">→</span></a>
+  <a class="primary" href="{% url 'whatsapp_dispatch' %}">Disparo de mensagens <span aria-hidden="true">→</span></a>
   {% endif %}
 </header>
 {% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}

@@ -438,7 +438,7 @@ class EvolutionSimulationTests(TestCase):
         self.assertContains(response, ".mp4")
         for route in (
             "campaign_studio", "admin:crm_customer_changelist", "admin:crm_customer_import",
-            "admin:crm_delivery_changelist", "whatsapp_test", "whatsapp_settings", "admin:index",
+            "admin:crm_delivery_changelist", "whatsapp_dispatch", "whatsapp_settings", "admin:index",
         ):
             with self.subTest(route=route):
                 self.assertContains(response, reverse(route))

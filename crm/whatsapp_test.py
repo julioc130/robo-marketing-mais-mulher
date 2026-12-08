@@ -10,6 +10,7 @@ from django.contrib import messages
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django.db.models import Exists, OuterRef
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
@@ -17,7 +18,7 @@ from django.views.decorators.http import require_http_methods
 
 from .evolution import evolution_groups, hosted_evolution_pairing_enabled, hosted_evolution_session, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
 from .evolution_queue import enqueue
-from .models import Delivery, DispatchControl, EvolutionQueueItem
+from .models import ContactPermission, Customer, Delivery, DispatchControl, EvolutionQueueItem
 from .validation import normalize_phone
 from .whatsapp import send_test_template
 from .whatsapp_web import MAX_ATTACHMENT_BYTES, SIMULATION_NOTICE, SendResult, attachment_mime, send_in_whatsapp_web
@@ -104,6 +105,98 @@ class EvolutionGroupIDForm(EvolutionTestForm):
 
     def clean_phone(self):
         return self.cleaned_data["phone"]
+
+
+class DispatchMessageForm(WhatsAppWebSendForm):
+    allow_video = True
+    message = forms.CharField(label="Descrição da mensagem", required=False, max_length=4000,
+                              widget=forms.Textarea(attrs={"rows": 5, "placeholder": "Escreva sua mensagem"}))
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors and not (data.get("message") or data.get("attachment")):
+            self.add_error("message", "Escreva uma mensagem ou anexe um arquivo.")
+        return data
+
+
+class BatchDispatchForm(DispatchMessageForm):
+    phone = None
+    recipients = forms.ModelMultipleChoiceField(label="Contatos da base", queryset=Customer.objects.none(),
+                                                 widget=forms.CheckboxSelectMultiple)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        permitted = ContactPermission.objects.filter(customer_id=OuterRef("pk"), destination=OuterRef("phone"),
+                                                     allowed=True, revoked_at__isnull=True)
+        duplicate = Customer.objects.filter(phone=OuterRef("phone")).exclude(pk=OuterRef("pk"))
+        contacts = Customer.objects.filter(identity_verified=True, blocked=False).exclude(phone="").filter(
+            Exists(permitted), ~Exists(duplicate))
+        if settings.EVOLUTION_TEST_NUMBERS:
+            contacts = contacts.filter(phone__in=settings.EVOLUTION_TEST_NUMBERS)
+        self.fields["recipients"].queryset = contacts
+        self.fields["recipients"].label_from_instance = lambda contact: f"{contact.name} · {contact.phone}"
+
+    def clean(self):
+        data = super().clean()
+        recipients = data.get("recipients")
+        if recipients is not None:
+            count = len(recipients)
+            attachment = data.get("attachment")
+            if count > 10:
+                self.add_error("recipients", "Selecione até 10 contatos por lote.")
+            if attachment and attachment.size * count > MAX_ATTACHMENT_BYTES:
+                self.add_error("attachment", "Reduza a quantidade de contatos ou use um arquivo menor. O lote aceita até 32 MB somando as cópias.")
+        return data
+
+
+@sensitive_post_parameters("phone", "message", "ticket", "recipients")
+@require_http_methods(["GET", "POST"])
+def whatsapp_dispatch(request):
+    if not request.user.has_perm("crm.change_delivery"):
+        raise PermissionDenied
+    batch = request.GET.get("modo") == "automatico"
+    if batch and not request.user.has_perm("crm.view_customer"):
+        raise PermissionDenied
+    bound = request.method == "POST"
+    form_class = BatchDispatchForm if batch else DispatchMessageForm
+    form = form_class(request.POST, request.FILES) if bound else form_class()
+    local = (settings.WHATSAPP_LOCAL_TOOLS_ALLOWED and settings.EVOLUTION_TEST_ENABLED
+             and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}
+             and local_evolution_url(settings.EVOLUTION_API_URL))
+    queue_enabled = local and settings.EVOLUTION_MANUAL_QUEUE_ENABLED
+    available = settings.WHATSAPP_SIMULATION_ONLY or (queue_enabled if batch else local)
+    result = None
+    if bound and form.is_valid():
+        if not available:
+            result = SendResult("error", "O transporte de envio está indisponível neste ambiente.")
+        else:
+            data = form.cleaned_data
+            if batch:
+                recipients = list(data["recipients"])
+                data["phone"] = recipients[0].phone
+
+                def send_batch(_number, message, attachment):
+                    outcomes = []
+                    for contact in recipients:
+                        if attachment:
+                            attachment.seek(0)
+                        outcomes.append(enqueue(request.user, contact.phone, message, attachment, customer_id=contact.pk))
+                    added = sum(outcome.tone == "success" for outcome in outcomes)
+                    if not added:
+                        return outcomes[0]
+                    return SendResult("success", f"{added} de {len(outcomes)} mensagens adicionadas à fila.")
+
+                send = send_batch
+            elif queue_enabled:
+                send = partial(enqueue, request.user)
+            else:
+                send = partial(send_evolution_test, manual=True)
+            result = _send_web_test(request, send, data)
+    ticket = signing.dumps({"user": request.user.pk, "nonce": uuid4().hex}, salt=WEB_TICKET_SALT)
+    return render(request, "crm/whatsapp_dispatch.html", {
+        "form": form, "batch": batch, "available": available, "queue_enabled": queue_enabled,
+        "send_result": result, "send_ticket": ticket,
+    })
 
 
 def _send_web_test(request, send, data):

@@ -8,7 +8,7 @@ from .models import DispatchControl, EvolutionQueueItem
 from .whatsapp_web import SendResult
 
 
-def enqueue(user, destination, message, attachment):
+def enqueue(user, destination, message, attachment, *, customer_id=None):
     if settings.EVOLUTION_TEST_NUMBERS and destination not in settings.EVOLUTION_TEST_NUMBERS:
         return SendResult("error", "Use um número da equipe cadastrado para testes.")
     key = request_fingerprint("evolution", destination, message, media_digest(attachment))
@@ -16,6 +16,7 @@ def enqueue(user, destination, message, attachment):
         with transaction.atomic():
             item = EvolutionQueueItem.objects.create(
                 user=user, sender=settings.WHATSAPP_SENDER_NUMBER, destination=destination, message=message, pending_key=key,
+                customer_id_at_enqueue=customer_id,
                 attachment_name=attachment.name if attachment else "",
                 attachment=attachment.read() if attachment else None,
             )
@@ -60,7 +61,8 @@ def process_next():
             return "waiting"
     try:
         upload = SimpleUploadedFile(item.attachment_name, bytes(item.attachment)) if item.attachment_name else None
-        result = send_evolution_test(item.destination, item.message, upload, manual=True, continue_on_failure=True)
+        contact = {"customer_id": item.customer_id_at_enqueue} if item.customer_id_at_enqueue is not None else {}
+        result = send_evolution_test(item.destination, item.message, upload, manual=True, continue_on_failure=True, **contact)
     except Exception:
         EvolutionQueueItem.objects.filter(pk=item.pk).update(
             status=status.UNKNOWN, notice="Conferência necessária após interrupção do processamento.",

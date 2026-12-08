@@ -59,7 +59,7 @@ def control_error(*, manual=False):
     return ""
 
 
-def run_dispatch(transport, destination, text, upload, send, *, manual=False, continue_on_failure=False):
+def run_dispatch(transport, destination, text, upload, send, *, manual=False, continue_on_failure=False, customer_id=None):
     """Persiste a reserva antes da rede e protege contra envios repetidos."""
     destination = normalize_phone(destination)
     digest = media_digest(upload)
@@ -90,6 +90,8 @@ def run_dispatch(transport, destination, text, upload, send, *, manual=False, co
                     raise DispatchBlocked("dispatch_duplicate")
             customers = list(Customer.objects.select_for_update().filter(phone=destination).order_by("pk")[:2])
             if len(customers) > 1:
+                raise DispatchBlocked("dispatch_contact_not_eligible")
+            if customer_id is not None and (not customers or customers[0].pk != customer_id):
                 raise DispatchBlocked("dispatch_contact_not_eligible")
             if customers:
                 from .campaigns import eligibility_reason

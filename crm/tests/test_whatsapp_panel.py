@@ -9,9 +9,46 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from crm.models import Delivery
+from crm.models import ContactPermission, Customer, Delivery, EvolutionQueueItem
 from crm.whatsapp_test import WEB_TEST_MESSAGE
 from crm.whatsapp_web import SendResult
+
+
+class DispatchComposerTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("operador-disparos"))
+        self.url = reverse("whatsapp_dispatch")
+
+    @override_settings(PRODUCTION=True, WHATSAPP_SIMULATION_ONLY=True)
+    @patch("crm.whatsapp_test.send_evolution_test")
+    def test_cloud_manual_composer_validates_without_sending(self, send):
+        page = self.client.get(self.url)
+        self.assertContains(page, "Disparo de mensagens")
+        self.assertContains(page, "video")
+        self.assertNotContains(page, WEB_TEST_MESSAGE)
+        response = self.client.post(self.url, {
+            "phone": "+5582999990001", "message": "Olá, salão!", "ticket": page.context["send_ticket"],
+        })
+        self.assertEqual(response.context["send_result"].tone, "info")
+        send.assert_not_called()
+
+    @override_settings(WHATSAPP_SIMULATION_ONLY=False, WHATSAPP_LOCAL_TOOLS_ALLOWED=True,
+                       EVOLUTION_TEST_ENABLED=True, EVOLUTION_MANUAL_QUEUE_ENABLED=True,
+                       EVOLUTION_API_URL="http://127.0.0.1:18080", EVOLUTION_TEST_NUMBERS=set())
+    def test_batch_queues_selected_authorized_contact_and_rejects_other_contacts(self):
+        url = self.url + "?modo=automatico"
+        allowed = Customer.objects.create(name="Salão autorizado", city="Maceió", phone="+5582999990001", identity_verified=True)
+        other = Customer.objects.create(name="Salão sem permissão", city="Maceió", phone="+5582999990002", identity_verified=True)
+        ContactPermission.objects.create(customer=allowed, destination=allowed.phone, allowed=True, source="Cadastro de teste")
+        page = self.client.get(url)
+        self.assertContains(page, allowed.name)
+        self.assertNotContains(page, other.name)
+        data = {"recipients": [other.pk], "message": "Olá!", "ticket": page.context["send_ticket"]}
+        self.assertTrue(self.client.post(url, data).context["form"].errors)
+        self.assertFalse(EvolutionQueueItem.objects.exists())
+        self.client.post(url, {**data, "recipients": [allowed.pk]})
+        item = EvolutionQueueItem.objects.get()
+        self.assertEqual((item.destination, item.customer_id_at_enqueue), (allowed.phone, allowed.pk))
 
 
 class WhatsAppWebTest(TestCase):
@@ -24,8 +61,9 @@ class WhatsAppWebTest(TestCase):
         self.client.force_login(get_user_model().objects.create_superuser("operador_web"))
         page = self.client.get(url)
         queue = self.client.get(reverse("admin:crm_delivery_changelist"))
-        self.assertContains(queue, f'<a class="primary" href="{url}">Testar WhatsApp')
-        self.assertContains(page, f'aria-current="page" href="{url}"')
+        dispatch_url = reverse("whatsapp_dispatch")
+        self.assertContains(queue, f'<a class="primary" href="{dispatch_url}">Disparo de mensagens')
+        self.assertContains(page, f'aria-current="page" href="{dispatch_url}"')
         self.assertNotContains(page, 'name="access_token"')
         self.assertContains(page, WEB_TEST_MESSAGE)
         self.assertContains(page, 'type="file" id="whatsapp-test-attachment" accept=".pdf,.jpg,.jpeg,.png,.webp"')

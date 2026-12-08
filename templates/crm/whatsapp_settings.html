@@ -27,7 +27,7 @@
     </div>{% endif %}
     <div class="wa-account-actions">
       {% if evolution_status == "open" and not hosted_evolution %}
-      <a class="primary" href="{% url 'whatsapp_test' %}">Testar envio <span aria-hidden="true">→</span></a>
+      <a class="primary" href="{% url 'whatsapp_dispatch' %}">Disparo de mensagens <span aria-hidden="true">→</span></a>
       {% elif evolution_status != "open" %}
       <a class="primary" href="{% url 'whatsapp_local_pairing' %}">Conectar conta de envio <span aria-hidden="true">→</span></a>
       {% endif %}
@@ -54,12 +54,12 @@
   <p class="notice info" role="status">Configure o endereço HTTPS e as credenciais da instância Evolution no ambiente do servidor para liberar o pareamento.</p>
   {% elif evolution_test %}
   <h2>Evolution API</h2>
-  <a class="text-link" href="{% url 'whatsapp_test' %}">Testar envio →</a>
+  <a class="text-link" href="{% url 'whatsapp_dispatch' %}">Disparo de mensagens →</a>
   {% else %}
   <h2>WhatsApp Web</h2>
   <p>Conecte pelo QR Code a conta que vai enviar. Depois, informe só o destinatário no teste.</p>
   <a class="text-link" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Conectar conta de envio ↗</a>
-  <a class="text-link" href="{% url 'whatsapp_test' %}">Testar pelo WhatsApp Web →</a>
+  <a class="text-link" href="{% url 'whatsapp_dispatch' %}">Disparo de mensagens →</a>
   {% endif %}
 </section>
 {% endif %}

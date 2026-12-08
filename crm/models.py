@@ -302,6 +302,7 @@ class EvolutionQueueItem(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     sender = models.CharField(max_length=16)
     destination = models.CharField(max_length=16)
+    customer_id_at_enqueue = models.PositiveBigIntegerField(null=True, blank=True)
     message = models.TextField()
     attachment_name = models.CharField(max_length=255, blank=True)
     attachment = models.BinaryField(null=True)

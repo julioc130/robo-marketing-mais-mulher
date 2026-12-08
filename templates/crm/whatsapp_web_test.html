@@ -87,7 +87,7 @@
       {% endif %}
     </form>
     {% if queue_enabled %}
-    <section aria-label="Fila individual">
+    <section id="whatsapp-individual-queue" aria-label="Fila individual">
       <h2>Fila individual</h2>
       <p>Os itens aguardam o processador, a conexão e o intervalo configurado.</p>
       {% if queue_control.next_allowed_at %}<p>Próximo horário permitido {{ queue_control.next_allowed_at|date:"d/m H:i:s" }}.</p>{% endif %}
@@ -120,23 +120,7 @@
     {% else %}
     <h2>Como enviar</h2>
     {% endif %}
-    <div class="web-test-attachment" data-attachment-preview hidden>
-      <p><strong data-attachment-name></strong></p>
-      <div data-attachment-document aria-label="Prévia do PDF" hidden>
-        <p class="notice info" data-pdf-status role="status" hidden></p>
-        <div class="attachment-document" data-pdf-canvas hidden></div>
-        <div class="attachment-pagination" data-pdf-pagination role="group" aria-label="Páginas do PDF" hidden>
-          <button type="button" data-pdf-step="-1">Anterior</button>
-          <span data-pdf-count aria-live="polite"></span>
-          <button type="button" data-pdf-step="1">Próxima</button>
-        </div>
-      </div>
-      <img class="attachment-image" data-attachment-image alt="Imagem selecionada" hidden>
-      {% if evolution %}<video class="attachment-image" data-attachment-video controls preload="metadata" aria-label="Prévia do vídeo" hidden></video>{% endif %}
-      <a class="text-link" data-attachment-open target="_blank" rel="noopener noreferrer">Abrir em outra aba ↗</a>
-      <a class="text-link" data-attachment-download download>Baixar arquivo</a>
-      <button class="text-link" data-remove-attachment type="button">Remover anexo</button>
-    </div>
+    {% include "crm/whatsapp_attachment_preview.html" with allow_video=evolution only %}
     {% if automatic %}
     <div class="chat">
       <div class="chat-header">
