@@ -23,7 +23,7 @@ class DispatchComposerTests(TestCase):
                        EVOLUTION_HOSTED_PAIRING_ENABLED=True, EVOLUTION_HOSTED_MANUAL_SEND_ENABLED=True,
                        EVOLUTION_API_URL="https://evolution.example.test", EVOLUTION_API_KEY="test-key",
                        EVOLUTION_INSTANCE="test-instance", WHATSAPP_SENDER_NUMBER="+5582999990009",
-                       EVOLUTION_TEST_NUMBERS={"+5582999990001"}, WHATSAPP_LOCAL_TOOLS_ALLOWED=False)
+                       EVOLUTION_TEST_NUMBERS=set(), WHATSAPP_LOCAL_TOOLS_ALLOWED=False)
     @patch("crm.evolution._send_evolution_test_untracked")
     def test_cloud_manual_sends_attachment_and_tracks_provider_acceptance(self, transport):
         from crm.models import DispatchControl
@@ -32,7 +32,7 @@ class DispatchComposerTests(TestCase):
 
         def accept(number, message, attachment, *, on_accepted):
             self.assertEqual((number, message, attachment.name, attachment.read()),
-                             ("+5582999990001", "Catálogo", "catalogo.pdf", b"%PDF-1.7\n"))
+                             ("+558291984040", "Catálogo", "catalogo.pdf", b"%PDF-1.7\n"))
             on_accepted("test-provider-id")
             return SendResult("success", "Aceito pela Evolution")
 
@@ -40,7 +40,7 @@ class DispatchComposerTests(TestCase):
         page = self.client.get(self.url)
         self.assertContains(page, "Enviar pelo WhatsApp")
         response = self.client.post(self.url, {
-            "phone": "+5582999990001", "message": "Catálogo", "ticket": page.context["send_ticket"],
+            "phone": "82 9198-4040", "message": "Catálogo", "ticket": page.context["send_ticket"],
             "attachment": SimpleUploadedFile("catalogo.pdf", b"%PDF-1.7\n", "application/pdf"),
         })
         self.assertContains(response, "Aceito pela Evolution")

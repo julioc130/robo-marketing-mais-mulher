@@ -87,7 +87,6 @@ def hosted_evolution_session():
 def hosted_manual_send_enabled():
     return (hosted_evolution_pairing_enabled()
             and settings.EVOLUTION_HOSTED_MANUAL_SEND_ENABLED
-            and bool(settings.EVOLUTION_TEST_NUMBERS)
             and _local_connection() is not None
             and bool(SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER)))
 

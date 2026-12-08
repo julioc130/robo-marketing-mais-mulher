@@ -49,7 +49,7 @@
       {{ form.attachment.errors }}
       <div class="form-field">{{ form.message.as_field_group }}</div>
       {% if composer_simulation %}<p class="notice info">Modo de simulação. O painel valida a mensagem e o anexo antes da liberação de envios reais.</p>
-      {% elif hosted_manual %}<p class="notice info">Envio individual real para os números de teste cadastrados.</p>
+      {% elif hosted_manual %}<p class="notice info">Envio individual pelo WhatsApp conectado.{% if restricted_destinations %} Destinos limitados pela configuração do servidor.{% endif %}</p>
       {% elif not available %}<p class="notice info">O envio está indisponível neste ambiente. Confira a configuração do WhatsApp{% if batch %} e da fila{% endif %}.</p>{% endif %}
       <button class="primary" type="submit"{% if not available or batch and not form.recipients.field.queryset %} disabled{% endif %}>{% if composer_simulation %}Simular envio{% elif batch or queue_enabled %}Enviar para a fila{% else %}Enviar pelo WhatsApp{% endif %}</button>
       <p class="notice info" data-send-status role="status" hidden>Processando mensagem…</p>

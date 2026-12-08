@@ -220,6 +220,7 @@ def whatsapp_dispatch(request):
     return render(request, "crm/whatsapp_dispatch.html", {
         "form": form, "batch": batch, "available": available, "queue_enabled": queue_enabled,
         "composer_simulation": composer_simulation, "hosted_manual": hosted_manual,
+        "restricted_destinations": bool(settings.EVOLUTION_TEST_NUMBERS),
         "send_result": result, "send_ticket": ticket,
         "recipient_rows": list(form.recipient_rows()) if batch else [],
     })
