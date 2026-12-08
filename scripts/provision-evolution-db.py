@@ -23,6 +23,9 @@ def provision():
             "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = %s", (database,)
         ).fetchone()
         if database_owner is None:
+            # PostgreSQL 16+ gives role creators ADMIN without SET by default.
+            if conn.info.server_version >= 160000:
+                conn.execute(sql.SQL("GRANT {} TO CURRENT_USER WITH SET TRUE").format(sql.Identifier(role)))
             conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(database), sql.Identifier(role)))
         elif database_owner[0] != role:
             raise ValueError("Unexpected Evolution database owner")
@@ -37,6 +40,10 @@ if __name__ == "__main__":
     try:
         provision()
     except (ValueError, KeyError, psycopg.Error) as exc:
-        print(f"Evolution database provisioning failed ({getattr(exc, 'sqlstate', None) or type(exc).__name__})")
+        status = getattr(exc, "sqlstate", None) or type(exc).__name__
+        message = getattr(getattr(exc, "diag", None), "message_primary", "") or ""
+        known_errors = ("permission denied to create role", "permission denied to create database", "must be able to SET ROLE")
+        reason = next((item for item in known_errors if item in message), "check database privileges and credentials")
+        print(f"Evolution database provisioning failed ({status}): {reason}")
         raise SystemExit(1) from None
     print("Evolution database and credentials verified")
