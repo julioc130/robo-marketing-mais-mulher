@@ -10,11 +10,12 @@ from django.contrib import messages
 from django.core import signing
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from .evolution import evolution_groups, hosted_evolution_pairing_enabled, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
+from .evolution import evolution_groups, hosted_evolution_pairing_enabled, hosted_evolution_session, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
 from .evolution_queue import enqueue
 from .models import Delivery, DispatchControl, EvolutionQueueItem
 from .validation import normalize_phone
@@ -221,6 +222,9 @@ def whatsapp_local_pairing(request):
              and settings.EVOLUTION_TEST_ENABLED and local_evolution_url(settings.EVOLUTION_API_URL))
     if not (hosted or local):
         raise PermissionDenied
+    if hosted and request.method == "GET" and request.GET.get("status") == "1":
+        state, number = hosted_evolution_session()
+        return JsonResponse({"state": state, "number": number}, headers={"Cache-Control": "no-store"})
     if request.method == "POST" and request.POST.get("action") == "logout":
         if not web_send_lock.acquire(blocking=False):
             messages.warning(request, "Aguarde a operação atual antes de sair da conta.")
@@ -243,7 +247,7 @@ def whatsapp_local_pairing(request):
                 web_send_lock.release()
     response = render(request, "crm/whatsapp_local_pairing.html", {
         "qr": "" if use_code else value, "pairing_code": value if use_code else "",
-        "use_code": use_code, "notice": notice, "sender_number": settings.WHATSAPP_SENDER_NUMBER,
+        "notice": notice, "hosted": hosted, "can_pair_with_code": bool(settings.WHATSAPP_SENDER_NUMBER),
     })
     response["Cache-Control"] = "no-store"
     return response

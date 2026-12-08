@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from .campaigns import prepare_campaign, preview_campaign
-from .evolution import hosted_evolution_pairing_enabled, local_evolution_status, local_evolution_url
+from .evolution import hosted_evolution_pairing_enabled, hosted_evolution_session, local_evolution_status, local_evolution_url
 from .models import Campaign, Delivery, CampaignQueue
 from .whatsapp import configuration_error, send_delivery
 
@@ -48,6 +48,11 @@ def whatsapp_settings(request):
     hosted_evolution = hosted_evolution_pairing_enabled()
     local_evolution = evolution_test and local_evolution_url(settings.EVOLUTION_API_URL)
     has_evolution = local_evolution or hosted_evolution
+    if hosted_evolution:
+        evolution_status, evolution_sender = hosted_evolution_session()
+    else:
+        evolution_status = local_evolution_status() if local_evolution else ""
+        evolution_sender = settings.WHATSAPP_SENDER_NUMBER if evolution_status == "open" else ""
     return render(request, "crm/whatsapp_settings.html", {
         "phone_number_id": settings.WHATSAPP_PHONE_NUMBER_ID,
         "sender_number": settings.WHATSAPP_DISPLAY_NUMBER,
@@ -61,8 +66,8 @@ def whatsapp_settings(request):
         "has_evolution": has_evolution,
         "local_evolution": local_evolution,
         "hosted_evolution": hosted_evolution,
-        "evolution_sender": settings.WHATSAPP_SENDER_NUMBER if has_evolution else "",
-        "evolution_status": local_evolution_status() if has_evolution else "",
+        "evolution_sender": evolution_sender,
+        "evolution_status": evolution_status,
     })
 
 

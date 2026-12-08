@@ -47,3 +47,26 @@ if (filters && rows.length) {
     });
   }
 }
+const evolutionPairingStatus = document.getElementById("evolution-pairing-status");
+if (evolutionPairingStatus) {
+  let checks = 0;
+  const checkPairing = async () => {
+    checks += 1;
+    try {
+      const response = await fetch(evolutionPairingStatus.dataset.statusUrl, {cache: "no-store"});
+      if (response.redirected) return;
+      if (response.ok) {
+        const session = await response.json();
+        if (session.state === "open" && session.number) {
+          evolutionPairingStatus.textContent = `Número vinculado: ${session.number}`;
+          document.querySelector(".pairing-card").hidden = true;
+          return;
+        }
+      }
+    } catch {
+      // Keep the current QR visible while the provider is temporarily unavailable.
+    }
+    if (checks < 18) window.setTimeout(checkPairing, 7000);
+  };
+  checkPairing();
+}

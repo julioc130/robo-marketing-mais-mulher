@@ -72,6 +72,18 @@ def local_evolution_status():
     return state if state in {"open", "close", "connecting"} else "unknown"
 
 
+def hosted_evolution_session():
+    config = _local_connection()
+    if not config:
+        return "unconfigured", ""
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    state = _session_state(opener, *config)
+    if state == "open":
+        owner = _connected_owner(opener, *config)
+        return ("open", f"+{owner}") if owner else ("unverified", "")
+    return (state if state in {"close", "connecting"} else "unknown"), ""
+
+
 def logout_local_evolution():
     config = _local_connection()
     if not config:
@@ -92,8 +104,9 @@ def logout_local_evolution():
 
 
 def pair_local_evolution(*, use_code=False):
-    if not SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER):
-        return "", "Configure o número remetente com +, país e DDD antes de gerar o QR Code."
+    hosted = hosted_evolution_pairing_enabled()
+    if (use_code or not hosted) and not SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER):
+        return "", "Configure o número remetente com +, país e DDD para usar este método de pareamento."
     config = _local_connection()
     if not config:
         return "", "Confira a configuração local da Evolution no .env."
@@ -123,6 +136,8 @@ def pair_local_evolution(*, use_code=False):
             result = call("/instance/create", payload)
         else:
             if _session_state(opener, *config) == "open":
+                if hosted:
+                    return "", "Já existe uma sessão aberta. Confira a conta vinculada antes de gerar outro QR Code."
                 if _sender_matches(opener, url, key, instance, settings.WHATSAPP_SENDER_NUMBER):
                     return "", "Seu número já está conectado. Volte à tela de envio."
                 return "", "A instância está aberta, mas o remetente configurado ainda não foi confirmado."
@@ -137,6 +152,8 @@ def pair_local_evolution(*, use_code=False):
         if isinstance(qr, str) and re.fullmatch(r"data:image/png;base64,[A-Za-z0-9+/=]+", qr):
             return qr, ""
     except (OSError, HTTPException, TypeError, ValueError, AttributeError):
+        if hosted:
+            return "", "A Evolution hospedada não respondeu. Aguarde o serviço iniciar e gere outro QR Code."
         return "", "Não foi possível consultar a Evolution local. Confira se os contêineres estão rodando."
     return "", "O QR Code ainda está sendo gerado. Clique em Gerar QR Code novamente."
 
@@ -148,12 +165,16 @@ def _sender_matches(opener, url, key, instance, sender):
     owner_numbers = {expected}
     if re.fullmatch(r"55[1-9][0-9]9[6-9][0-9]{7}", expected):
         owner_numbers.add(expected[:4] + expected[5:])
+    return _connected_owner(opener, url, key, instance) in owner_numbers
+
+
+def _connected_owner(opener, url, key, instance):
     request = Request(f"{url}/instance/fetchInstances?instanceName={instance}", headers={"apikey": key})
     try:
         with opener.open(request, timeout=10) as response:
             body = response.read(65537)
             if len(body) > 65536:
-                return False
+                return ""
         instances = json.loads(body)
         for entry in instances:
             info = entry.get("instance", entry)
@@ -161,11 +182,11 @@ def _sender_matches(opener, url, key, instance, sender):
             match = re.fullmatch(r"([1-9][0-9]{7,14})(?::[0-9]+)?@s\.whatsapp\.net", owner)
             if (info.get("name", info.get("instanceName")) == instance
                     and info.get("connectionStatus", info.get("status")) == "open"
-                    and match and match[1] in owner_numbers):
-                return True
+                    and match):
+                return match[1]
     except (OSError, HTTPException, ValueError, TypeError, AttributeError):
-        return False
-    return False
+        return ""
+    return ""
 
 
 def evolution_groups():

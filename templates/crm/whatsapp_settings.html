@@ -21,10 +21,10 @@
         {% else %}Status indisponível{% endif %}
       </span>
     </div>
-    <div class="account-sender">
-      <span>Número remetente</span>
-      <p class="wa-account-number">{{ evolution_sender|default:"Número a configurar" }}</p>
-    </div>
+    {% if evolution_sender %}<div class="account-sender">
+      <span>Número vinculado</span>
+      <p class="wa-account-number">{{ evolution_sender }}</p>
+    </div>{% endif %}
     <div class="wa-account-actions">
       {% if evolution_status == "open" and not hosted_evolution %}
       <a class="primary" href="{% url 'whatsapp_test' %}">Testar envio <span aria-hidden="true">→</span></a>

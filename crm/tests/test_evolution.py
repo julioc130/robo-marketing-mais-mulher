@@ -15,6 +15,17 @@ from crm.evolution import _sender_matches, local_evolution_status, logout_local_
 @override_settings(PRODUCTION=True, EVOLUTION_HOSTED_PAIRING_ENABLED=True,
                    EVOLUTION_API_URL="https://evolution.example.test", EVOLUTION_TEST_ENABLED=False)
 class HostedEvolutionPairingTests(TestCase):
+    @patch("crm.whatsapp_test.hosted_evolution_session")
+    @override_settings(WHATSAPP_SENDER_NUMBER="+5582999990009")
+    def test_pairing_shows_only_number_confirmed_by_provider(self, session):
+        self.client.force_login(get_user_model().objects.create_superuser("hosted-admin"))
+        url = reverse("whatsapp_local_pairing")
+        self.assertNotContains(self.client.get(url), "+5582999990009")
+        session.return_value = ("connecting", "")
+        self.assertEqual(self.client.get(url, {"status": "1"}).json()["number"], "")
+        session.return_value = ("open", "+5582999990001")
+        self.assertEqual(self.client.get(url, {"status": "1"}).json()["number"], "+5582999990001")
+
     def test_public_entry_redirects_to_operational_panel(self):
         self.assertRedirects(self.client.get("/"), reverse("campaign_studio"), fetch_redirect_response=False)
 
@@ -89,7 +100,7 @@ class EvolutionPanelTest(TestCase):
     def test_pairing_requires_post_from_local_panel(self, pair):
         url = reverse("whatsapp_local_pairing")
         self.assertContains(self.client.get(url), "Gerar QR Code")
-        self.assertContains(self.client.get(url), "+5582999990009")
+        self.assertNotContains(self.client.get(url), "+5582999990009")
         self.assertEqual(self.client.post(url, REMOTE_ADDR="192.0.2.2").status_code, 403)
         pair.assert_not_called()
         self.assertContains(self.client.post(url), 'src="data:image/png;base64,AAAA"')
