@@ -19,6 +19,34 @@ class DispatchComposerTests(TestCase):
         self.client.force_login(get_user_model().objects.create_superuser("operador-disparos"))
         self.url = reverse("whatsapp_dispatch")
 
+    @override_settings(PRODUCTION=True, WHATSAPP_SIMULATION_ONLY=False,
+                       EVOLUTION_HOSTED_PAIRING_ENABLED=True, EVOLUTION_HOSTED_MANUAL_SEND_ENABLED=True,
+                       EVOLUTION_API_URL="https://evolution.example.test", EVOLUTION_API_KEY="test-key",
+                       EVOLUTION_INSTANCE="test-instance", WHATSAPP_SENDER_NUMBER="+5582999990009",
+                       EVOLUTION_TEST_NUMBERS={"+5582999990001"}, WHATSAPP_LOCAL_TOOLS_ALLOWED=False)
+    @patch("crm.evolution._send_evolution_test_untracked")
+    def test_cloud_manual_sends_attachment_and_tracks_provider_acceptance(self, transport):
+        from crm.models import DispatchControl
+
+        DispatchControl.objects.update_or_create(pk=1, defaults={"paused": True, "manual_enabled": True})
+
+        def accept(number, message, attachment, *, on_accepted):
+            self.assertEqual((number, message, attachment.name, attachment.read()),
+                             ("+5582999990001", "Catálogo", "catalogo.pdf", b"%PDF-1.7\n"))
+            on_accepted("test-provider-id")
+            return SendResult("success", "Aceito pela Evolution")
+
+        transport.side_effect = accept
+        page = self.client.get(self.url)
+        self.assertContains(page, "Enviar pelo WhatsApp")
+        response = self.client.post(self.url, {
+            "phone": "+5582999990001", "message": "Catálogo", "ticket": page.context["send_ticket"],
+            "attachment": SimpleUploadedFile("catalogo.pdf", b"%PDF-1.7\n", "application/pdf"),
+        })
+        self.assertContains(response, "Aceito pela Evolution")
+        transport.assert_called_once()
+        self.assertContains(self.client.get(self.url + "?modo=automatico"), "Simular envio")
+
     @override_settings(PRODUCTION=True, WHATSAPP_SIMULATION_ONLY=True)
     @patch("crm.whatsapp_test.send_evolution_test")
     def test_cloud_manual_composer_validates_without_sending(self, send):

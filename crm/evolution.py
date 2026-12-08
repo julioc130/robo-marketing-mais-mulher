@@ -84,6 +84,14 @@ def hosted_evolution_session():
     return (state if state in {"close", "connecting"} else "unknown"), ""
 
 
+def hosted_manual_send_enabled():
+    return (hosted_evolution_pairing_enabled()
+            and settings.EVOLUTION_HOSTED_MANUAL_SEND_ENABLED
+            and bool(settings.EVOLUTION_TEST_NUMBERS)
+            and _local_connection() is not None
+            and bool(SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER)))
+
+
 def logout_local_evolution():
     config = _local_connection()
     if not config:
@@ -218,7 +226,7 @@ def evolution_groups():
 def send_evolution_test(number, message, attachment=None, *, manual=False, continue_on_failure=False, customer_id=None):
     if getattr(settings, "WHATSAPP_SIMULATION_ONLY", False):
         return SendResult("info", SIMULATION_NOTICE)
-    if not getattr(settings, "WHATSAPP_LOCAL_TOOLS_ALLOWED", False):
+    if not (settings.WHATSAPP_LOCAL_TOOLS_ALLOWED or (manual and hosted_manual_send_enabled())):
         return SendResult("error", "O envio pela Evolution está desativado neste ambiente.")
     if settings.EVOLUTION_TEST_NUMBERS and number not in settings.EVOLUTION_TEST_NUMBERS:
         return SendResult("error", "Use um número da equipe cadastrado para testes.")
@@ -307,4 +315,4 @@ def _send_evolution_test_untracked(number, message, attachment=None, *, on_accep
         return uncertain
     if on_accepted is not None:
         on_accepted(message_id)
-    return SendResult("success", "A Evolution aceitou o envio. Confira a chegada no WhatsApp.")
+    return SendResult("success", "A Evolution aceitou o envio. A entrega ao celular ainda não foi confirmada.")

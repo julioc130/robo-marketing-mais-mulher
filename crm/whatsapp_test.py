@@ -16,7 +16,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from .evolution import evolution_groups, hosted_evolution_pairing_enabled, hosted_evolution_session, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
+from .evolution import evolution_groups, hosted_evolution_pairing_enabled, hosted_evolution_session, hosted_manual_send_enabled, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
 from .evolution_queue import enqueue
 from .models import ContactPermission, Customer, Delivery, DispatchControl, EvolutionQueueItem
 from .validation import normalize_phone
@@ -133,8 +133,9 @@ class BatchDispatchForm(DispatchMessageForm):
             has_permission=Exists(permitted), shared_phone=Exists(duplicate),
         )
         contacts = self.contacts.filter(identity_verified=True, blocked=False, has_permission=True, shared_phone=False)
-        if settings.EVOLUTION_TEST_NUMBERS:
-            contacts = contacts.filter(phone__in=settings.EVOLUTION_TEST_NUMBERS)
+        self.test_numbers = set() if settings.PRODUCTION else settings.EVOLUTION_TEST_NUMBERS
+        if self.test_numbers:
+            contacts = contacts.filter(phone__in=self.test_numbers)
         self.fields["recipients"].queryset = contacts
 
     def recipient_rows(self):
@@ -149,7 +150,7 @@ class BatchDispatchForm(DispatchMessageForm):
                 reason = "Telefone compartilhado"
             elif not contact.has_permission:
                 reason = "Sem autorização vigente"
-            elif settings.EVOLUTION_TEST_NUMBERS and contact.phone not in settings.EVOLUTION_TEST_NUMBERS:
+            elif self.test_numbers and contact.phone not in self.test_numbers:
                 reason = "Fora da lista de teste"
             yield {"contact": contact, "reason": reason, "selected": str(contact.pk) in selected}
 
@@ -181,7 +182,9 @@ def whatsapp_dispatch(request):
              and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}
              and local_evolution_url(settings.EVOLUTION_API_URL))
     queue_enabled = local and settings.EVOLUTION_MANUAL_QUEUE_ENABLED
-    available = settings.WHATSAPP_SIMULATION_ONLY or (queue_enabled if batch else local)
+    hosted_manual = not batch and request.user.is_superuser and hosted_manual_send_enabled()
+    composer_simulation = settings.WHATSAPP_SIMULATION_ONLY or (batch and settings.PRODUCTION)
+    available = composer_simulation or (queue_enabled if batch else local or hosted_manual)
     result = None
     if bound and form.is_valid():
         if not available:
@@ -208,12 +211,15 @@ def whatsapp_dispatch(request):
                 send = partial(enqueue, request.user)
             else:
                 send = partial(send_evolution_test, manual=True)
+            if composer_simulation:
+                send = lambda *_: SendResult("info", SIMULATION_NOTICE)
             result = _send_web_test(request, send, data)
             if result.notice == SIMULATION_NOTICE and data["attachment"]:
                 result = SendResult("info", f"{SIMULATION_NOTICE} Anexo validado: {data['attachment'].name}.")
     ticket = signing.dumps({"user": request.user.pk, "nonce": uuid4().hex}, salt=WEB_TICKET_SALT)
     return render(request, "crm/whatsapp_dispatch.html", {
         "form": form, "batch": batch, "available": available, "queue_enabled": queue_enabled,
+        "composer_simulation": composer_simulation, "hosted_manual": hosted_manual,
         "send_result": result, "send_ticket": ticket,
         "recipient_rows": list(form.recipient_rows()) if batch else [],
     })

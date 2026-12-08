@@ -714,3 +714,9 @@ tbody small { display: block; margin-top: 2px; color: var(--muted); font-weight:
 .dispatch-bubble #whatsapp-message-preview:empty {
   display: none;
 }
+
+.dispatch-bubble .web-test-attachment:not([hidden]) + #whatsapp-message-preview:not(:empty) {
+  margin-top: 1.3rem;
+  padding-top: .65rem;
+  border-top: 1px solid #b5ceb9;
+}
