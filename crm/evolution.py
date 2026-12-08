@@ -27,11 +27,24 @@ def local_evolution_url(url):
         return False
 
 
+def hosted_evolution_pairing_enabled():
+    if not settings.PRODUCTION or not getattr(settings, "EVOLUTION_HOSTED_PAIRING_ENABLED", False):
+        return False
+    try:
+        parts = urlsplit(settings.EVOLUTION_API_URL)
+        return (parts.scheme == "https" and bool(parts.hostname)
+                and parts.username is None and parts.password is None
+                and parts.path in {"", "/"} and not parts.query and not parts.fragment)
+    except ValueError:
+        return False
+
+
 def _local_connection():
     url = settings.EVOLUTION_API_URL.rstrip("/")
     instance = settings.EVOLUTION_INSTANCE
     key = settings.EVOLUTION_API_KEY
-    if not local_evolution_url(url) or not re.fullmatch(r"[A-Za-z0-9_-]+", instance) or not re.fullmatch(r"[!-~]+", key):
+    allowed = hosted_evolution_pairing_enabled() if settings.PRODUCTION else local_evolution_url(url)
+    if not allowed or not re.fullmatch(r"[A-Za-z0-9_-]+", instance) or not re.fullmatch(r"[!-~]+", key):
         return None
     return url, key, instance
 

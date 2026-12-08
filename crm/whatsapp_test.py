@@ -14,7 +14,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from .evolution import evolution_groups, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
+from .evolution import evolution_groups, hosted_evolution_pairing_enabled, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
 from .evolution_queue import enqueue
 from .models import Delivery, DispatchControl, EvolutionQueueItem
 from .validation import normalize_phone
@@ -214,11 +214,12 @@ def whatsapp_web_test(request):
 
 @require_http_methods(["GET", "POST"])
 def whatsapp_local_pairing(request):
-    if (not request.user.has_perm("crm.change_delivery")
-            or not (getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or getattr(settings, "WHATSAPP_SIMULATION_ONLY", False))
-            or request.META.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"}
-            or not settings.EVOLUTION_TEST_ENABLED
-            or not local_evolution_url(settings.EVOLUTION_API_URL)):
+    hosted = settings.PRODUCTION and request.user.is_superuser and hosted_evolution_pairing_enabled()
+    local = (not settings.PRODUCTION and request.user.has_perm("crm.change_delivery")
+             and (getattr(settings, "CAMPAIGN_STUDIO_DEMO", False) or settings.WHATSAPP_SIMULATION_ONLY)
+             and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}
+             and settings.EVOLUTION_TEST_ENABLED and local_evolution_url(settings.EVOLUTION_API_URL))
+    if not (hosted or local):
         raise PermissionDenied
     if request.method == "POST" and request.POST.get("action") == "logout":
         if not web_send_lock.acquire(blocking=False):

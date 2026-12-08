@@ -12,6 +12,25 @@ from django.urls import reverse
 from crm.evolution import _sender_matches, local_evolution_status, logout_local_evolution, pair_local_evolution
 
 
+@override_settings(PRODUCTION=True, EVOLUTION_HOSTED_PAIRING_ENABLED=True,
+                   EVOLUTION_API_URL="https://evolution.example.test", EVOLUTION_TEST_ENABLED=False)
+class HostedEvolutionPairingTests(TestCase):
+    def test_public_entry_redirects_to_operational_panel(self):
+        self.assertRedirects(self.client.get("/"), reverse("campaign_studio"), fetch_redirect_response=False)
+
+    @patch("crm.whatsapp_test.pair_local_evolution", return_value=("data:image/png;base64,QQ==", ""))
+    def test_hosted_pairing_requires_superuser_and_https(self, pair):
+        url = reverse("whatsapp_local_pairing")
+        users = get_user_model().objects
+        self.client.force_login(users.create_user("staff", is_staff=True))
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_login(users.create_superuser("admin"))
+        with override_settings(EVOLUTION_API_URL="http://evolution.example.test"):
+            self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertContains(self.client.post(url), "data:image/png;base64,QQ==")
+        pair.assert_called_once_with()
+
+
 @override_settings(
     CAMPAIGN_STUDIO_DEMO=True, EVOLUTION_TEST_ENABLED=True, WHATSAPP_LOCAL_TOOLS_ALLOWED=True,
     EVOLUTION_API_URL="http://127.0.0.1:18080",

@@ -17,7 +17,10 @@
         <span class="brand-mark" aria-hidden="true">M</span>
         <span>Mais Mulher<small>Cosméticos</small></span>
       </a>
-      <a class="admin-link" href="{% url 'admin:index' %}">Administração <span aria-hidden="true">↗</span></a>
+      <form method="post" action="{% url 'admin:logout' %}">
+        {% csrf_token %}
+        <button class="admin-link" type="submit">Sair</button>
+      </form>
     </div>
     {% with route=request.resolver_match.url_name %}
     <nav class="navigation" aria-label="Painel principal">

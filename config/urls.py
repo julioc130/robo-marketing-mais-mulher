@@ -9,7 +9,7 @@ from crm.health import health
 
 urlpatterns = [
     path("healthz/", health, name="health"),
-    path("", RedirectView.as_view(pattern_name="admin:index", permanent=False)),
+    path("", RedirectView.as_view(pattern_name="campaign_studio", permanent=False)),
     path("painel/campanhas/<int:campaign_id>/fila/", admin.site.admin_view(campaign_queue_action), name="campaign_queue_action"),
     path("painel/", admin.site.admin_view(studio), name="campaign_studio"),
     path("painel/whatsapp/", admin.site.admin_view(whatsapp_settings), name="whatsapp_settings"),

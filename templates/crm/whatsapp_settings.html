@@ -4,13 +4,13 @@
 {% block content %}
 <header class="intro"><h1>Configurar WhatsApp</h1><p>Gerencie o vínculo e confira o status do número remetente.</p></header>
 {% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
-{% if local_evolution %}
+{% if has_evolution %}
 <div class="settings-layout">
   <section class="account-feature">
     <div class="account-feature-heading">
       <div>
         <h2>Conta de envio</h2>
-        <p>WhatsApp pela Evolution local</p>
+        <p>WhatsApp pela Evolution{% if not hosted_evolution %} local{% endif %}</p>
       </div>
       <span class="wa-account-status" data-state="{{ evolution_status }}" role="status">
         {% if evolution_status == "open" %}Conectada na Evolution
@@ -26,16 +26,16 @@
       <p class="wa-account-number">{{ evolution_sender|default:"Número a configurar" }}</p>
     </div>
     <div class="wa-account-actions">
-      {% if evolution_status == "open" %}
+      {% if evolution_status == "open" and not hosted_evolution %}
       <a class="primary" href="{% url 'whatsapp_test' %}">Testar envio <span aria-hidden="true">→</span></a>
-      {% else %}
+      {% elif evolution_status != "open" %}
       <a class="primary" href="{% url 'whatsapp_local_pairing' %}">Conectar conta de envio <span aria-hidden="true">→</span></a>
       {% endif %}
       <a class="wa-account-secondary" href="{% url 'whatsapp_settings' %}">Atualizar status</a>
     </div>
   </section>
   <section class="panel operation-panel session-card">
-    <h2>Sessão local</h2>
+    <h2>Sessão do WhatsApp</h2>
     <p>Gerencie o aparelho vinculado ao painel.</p>
     <details class="wa-account-logout">
       <summary>Sair da conta</summary>
@@ -51,7 +51,7 @@
 <section class="panel operation-panel whatsapp-web-settings">
   {% if production %}
   <h2>Evolution API</h2>
-  <p class="notice info" role="status">O pareamento por QR Code está disponível na instalação local. Para vincular uma conta neste painel, é preciso conectar uma instância Evolution hospedada.</p>
+  <p class="notice info" role="status">Configure o endereço HTTPS e as credenciais da instância Evolution no ambiente do servidor para liberar o pareamento.</p>
   {% elif evolution_test %}
   <h2>Evolution API</h2>
   <a class="text-link" href="{% url 'whatsapp_test' %}">Testar envio →</a>

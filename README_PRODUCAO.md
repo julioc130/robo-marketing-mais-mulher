@@ -64,7 +64,7 @@ A adaptação foi validada com build Docker, migrações em PostgreSQL isolado, 
 
 O Docker Compose local inicia a Evolution, o PostgreSQL e o Redis. O painel no Render precisa de uma instância Evolution acessível a partir da nuvem e com armazenamento para preservar a sessão. A URL `127.0.0.1:18080` aponta para a máquina que executa o Django e só funciona no ambiente local.
 
-As variáveis da integração são `EVOLUTION_API_URL` (endereço da instância), `EVOLUTION_API_KEY` (segredo), `EVOLUTION_INSTANCE` (nome da instância) e `WHATSAPP_SENDER_NUMBER` (remetente em formato internacional). O painel publicado ainda precisa de uma integração de pareamento que aceite o endpoint hospedado. `EVOLUTION_TEST_ENABLED` configura o fluxo local e não habilita pareamento em produção.
+Para habilitar o pareamento hospedado, use `EVOLUTION_HOSTED_PAIRING_ENABLED=1`, `EVOLUTION_API_URL` (endereço HTTPS da instância), `EVOLUTION_API_KEY` (segredo), `EVOLUTION_INSTANCE` (nome da instância) e `WHATSAPP_SENDER_NUMBER` (remetente em formato internacional). O fluxo hospedado é restrito a administradores e controla apenas status, vínculo e desconexão. `EVOLUTION_TEST_ENABLED` continua exclusivo do fluxo local.
 
 O painel pode continuar no plano Free e consultar um serviço privado pago do Render na mesma região. O plano Free não aceita conexões privadas de entrada nem oferece disco persistente. [Rede privada do Render](https://render.com/docs/private-network) · [Limites do plano Free](https://render.com/docs/free)
 

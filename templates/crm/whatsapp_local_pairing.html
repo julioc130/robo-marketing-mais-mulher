@@ -1,9 +1,9 @@
 {% extends "crm/workspace.html" %}
-{% block title %}Vincular WhatsApp local{% endblock %}
+{% block title %}Vincular WhatsApp{% endblock %}
 {% block area %}WhatsApp{% endblock %}
 {% block content %}
 <header class="intro intro-with-action">
-  <div><h1>Vincular WhatsApp local</h1><p>Adicione o número que vai enviar mensagens pelo painel.</p></div>
+  <div><h1>Vincular WhatsApp</h1><p>Adicione o número que vai enviar mensagens pelo painel.</p></div>
   {% if user.is_superuser %}<a class="wa-account-secondary" href="{% url 'whatsapp_settings' %}">Gerenciar conta de envio</a>{% endif %}
 </header>
 <div class="pairing-layout">
