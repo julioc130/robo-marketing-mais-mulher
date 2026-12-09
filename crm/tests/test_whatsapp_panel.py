@@ -1,15 +1,18 @@
 import json
-from io import BytesIO
+from datetime import timedelta
+from io import BytesIO, StringIO
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from crm.models import ContactPermission, Customer, Delivery, EvolutionQueueItem
+from crm.models import ContactPermission, Customer, Delivery, DispatchAttempt, DispatchControl, EvolutionQueueItem
 from crm.whatsapp_test import WEB_TEST_MESSAGE
 from crm.whatsapp_web import SendResult
 
@@ -24,28 +27,79 @@ class DispatchComposerTests(TestCase):
                        EVOLUTION_API_URL="https://evolution.example.test", EVOLUTION_API_KEY="test-key",
                        EVOLUTION_INSTANCE="test-instance", WHATSAPP_SENDER_NUMBER="+5582999990009",
                        EVOLUTION_TEST_NUMBERS=set(), WHATSAPP_LOCAL_TOOLS_ALLOWED=False)
-    @patch("crm.evolution._send_evolution_test_untracked")
-    def test_cloud_manual_sends_attachment_and_tracks_provider_acceptance(self, transport):
-        from crm.models import DispatchControl
+    @patch("crm.evolution.build_opener")
+    def test_cloud_manual_pause_blocks_pdf_until_review_and_records_acceptance(self, build_opener):
+        control = DispatchControl.objects.create(pk=1, paused=True, reason="motivo privado da equipe")
+        opener = build_opener.return_value
 
-        DispatchControl.objects.update_or_create(pk=1, defaults={"paused": True, "manual_enabled": True})
+        def respond(request, *, timeout):
+            path = urlsplit(request.full_url).path
+            if path == "/instance/connectionState/test-instance":
+                body = {"instance": {"state": "open"}}
+            elif path == "/instance/fetchInstances":
+                body = [{"name": "test-instance", "status": "open", "owner": "5582999990009@s.whatsapp.net"}]
+            else:
+                self.assertEqual(path, "/message/sendMedia/test-instance")
+                self.assertEqual(request.get_method(), "POST")
+                payload = json.loads(request.data)
+                self.assertEqual(payload["mimetype"], "application/pdf")
+                self.assertEqual(payload["fileName"], "catalogo.pdf")
+                body = {"key": {"id": "test-provider-id"}, "status": "PENDING"}
+            response = MagicMock(status=201)
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps(body).encode()
+            return response
 
-        def accept(number, message, attachment, *, on_accepted):
-            self.assertEqual((number, message, attachment.name, attachment.read()),
-                             ("+558291984040", "Catálogo", "catalogo.pdf", b"%PDF-1.7\n"))
-            on_accepted("test-provider-id")
-            return SendResult("success", "Aceito pela Evolution")
-
-        transport.side_effect = accept
+        opener.open.side_effect = respond
         page = self.client.get(self.url)
-        self.assertContains(page, "Enviar pelo WhatsApp")
-        response = self.client.post(self.url, {
-            "phone": "82 9198-4040", "message": "Catálogo", "ticket": page.context["send_ticket"],
-            "attachment": SimpleUploadedFile("catalogo.pdf", b"%PDF-1.7\n", "application/pdf"),
-        })
-        self.assertContains(response, "Aceito pela Evolution")
-        transport.assert_called_once()
+        self.assertContains(page, "Conectada com remetente verificado.")
+        self.assertContains(page, "Pausado pelo controle de envios.")
+        self.assertContains(page, "Fila automática de campanhas")
+        self.assertContains(page, "Pausada.")
+        self.assertNotContains(page, "5582999990009")
+        self.assertNotContains(page, "motivo privado da equipe")
+
+        def submit(ticket):
+            return self.client.post(self.url, {
+                "phone": "82 9198-4040", "message": "Catálogo", "ticket": ticket,
+                "attachment": SimpleUploadedFile("catalogo.pdf", b"%PDF-1.7\n", "application/pdf"),
+            })
+
+        build_opener.reset_mock()
+        blocked = submit(page.context["send_ticket"])
+        self.assertContains(blocked, "Envio individual pausado.")
+        build_opener.assert_not_called()
+        self.assertFalse(DispatchAttempt.objects.exists())
+
+        call_command("dispatch_control", "manual-resume", confirm_review=True, stdout=StringIO())
+        build_opener.assert_not_called()
+        control.refresh_from_db()
+        self.assertTrue(control.manual_enabled)
+        self.assertTrue(control.paused)
+        accepted = submit(blocked.context["send_ticket"])
+        self.assertContains(accepted, "A Evolution aceitou o envio. A entrega ao celular ainda não foi confirmada.")
+        self.assertEqual(opener.open.call_count, 2)
+        attempt = DispatchAttempt.objects.get()
+        self.assertEqual(attempt.status, Delivery.Status.SENT)
+        self.assertEqual(attempt.provider_message_id, "test-provider-id")
+        self.assertContains(accepted, "Pausada.")
         self.assertContains(self.client.get(self.url + "?modo=automatico"), "Simular envio")
+
+    @override_settings(WHATSAPP_SIMULATION_ONLY=False, WHATSAPP_LOCAL_TOOLS_ALLOWED=True,
+                       EVOLUTION_TEST_ENABLED=True, EVOLUTION_MANUAL_QUEUE_ENABLED=False,
+                       EVOLUTION_API_URL="http://127.0.0.1:18080")
+    @patch("crm.whatsapp_test.local_evolution_status", return_value="close")
+    def test_manual_status_explains_busy_and_cooldown_independently_of_connection(self, status):
+        control = DispatchControl.objects.create(
+            pk=1, paused=True, manual_enabled=True, active_key="a" * 64,
+            next_allowed_at=timezone.now() + timedelta(minutes=5),
+        )
+        page = self.client.get(self.url)
+        self.assertContains(page, "Desconectada.")
+        self.assertContains(page, "Há uma tentativa em andamento.")
+        control.active_key = ""
+        control.save()
+        self.assertContains(self.client.get(self.url), "Intervalo entre envios. Próxima tentativa a partir de")
 
     @override_settings(PRODUCTION=True, WHATSAPP_SIMULATION_ONLY=True)
     @patch("crm.whatsapp_test.send_evolution_test")

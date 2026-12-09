@@ -62,6 +62,7 @@ def _session_state(opener, url, key, instance):
 
 
 def local_evolution_status():
+    """Consulta a sessão e verifica o remetente configurado, inclusive na Evolution hospedada."""
     config = _local_connection()
     if not config or not SENDER_NUMBER.fullmatch(settings.WHATSAPP_SENDER_NUMBER):
         return "unconfigured"
@@ -69,7 +70,7 @@ def local_evolution_status():
     state = _session_state(opener, *config)
     if state == "open" and not _sender_matches(opener, *config, settings.WHATSAPP_SENDER_NUMBER):
         return "unverified"
-    return state if state in {"open", "close", "connecting"} else "unknown"
+    return state if state in ("open", "close", "connecting") else "unknown"
 
 
 def hosted_evolution_session():
@@ -242,6 +243,8 @@ def send_evolution_test(number, message, attachment=None, *, manual=False, conti
         _, _, error = run_dispatch("evolution", number, message, attachment, send, manual=manual,
                                    continue_on_failure=continue_on_failure, customer_id=customer_id)
     except DispatchBlocked as exc:
+        if manual and not continue_on_failure and str(exc) == "dispatch_paused":
+            return SendResult("info", "Envio individual pausado. A liberação exige revisão operacional.")
         return SendResult("info", MESSAGES.get(str(exc), str(exc)))
     if error == "dispatch_result_not_saved":
         return SendResult("info", "Resultado não registrado. Confira o histórico antes de repetir.")

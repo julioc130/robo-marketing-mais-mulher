@@ -14,6 +14,23 @@
 </nav>
 <div class="overview compose-layout dispatch-layout" id="whatsapp-web-test">
   <section class="panel operation-panel compose-card">
+    {% if not batch %}
+    <dl class="notice info">
+      <dt><strong>Conexão da Evolution</strong></dt>
+      <dd>{% if evolution_connection == "open" %}Conectada com remetente verificado.
+        {% elif evolution_connection == "close" %}Desconectada.
+        {% elif evolution_connection == "connecting" %}Conectando.
+        {% elif evolution_connection == "unverified" %}Sessão aberta. Remetente configurado ainda sem verificação.
+        {% elif evolution_connection == "simulation" %}Consulta desativada em simulação.
+        {% elif evolution_connection == "unchecked" %}<a href="{% url 'whatsapp_dispatch' %}">Consultar conexão e atualizar estados</a>
+        {% elif evolution_connection == "unconfigured" or evolution_connection == "unavailable" %}Indisponível neste ambiente.
+        {% else %}A Evolution não confirmou o estado da sessão.{% endif %}</dd>
+      <dt><strong>Envio individual</strong></dt>
+      <dd>{{ manual_status }}{% if hosted_manual and restricted_destinations %} Destinos limitados pela configuração do servidor.{% endif %}</dd>
+      <dt><strong>Fila automática de campanhas</strong></dt>
+      <dd>{{ queue_status }}</dd>
+    </dl>
+    {% endif %}
     <form action="{% url 'whatsapp_dispatch' %}{% if batch %}?modo=automatico{% endif %}" method="post" class="import-form" enctype="multipart/form-data" data-whatsapp-send>
       {% csrf_token %}
       <input type="hidden" name="ticket" value="{{ send_ticket }}">
@@ -49,7 +66,6 @@
       {{ form.attachment.errors }}
       <div class="form-field">{{ form.message.as_field_group }}</div>
       {% if composer_simulation %}<p class="notice info">Modo de simulação. O painel valida a mensagem e o anexo antes da liberação de envios reais.</p>
-      {% elif hosted_manual %}<p class="notice info">Envio individual pelo WhatsApp conectado.{% if restricted_destinations %} Destinos limitados pela configuração do servidor.{% endif %}</p>
       {% elif not available %}<p class="notice info">O envio está indisponível neste ambiente. Confira a configuração do WhatsApp{% if batch %} e da fila{% endif %}.</p>{% endif %}
       <button class="primary" type="submit"{% if not available or batch and not form.recipients.field.queryset %} disabled{% endif %}>{% if composer_simulation %}Simular envio{% elif batch or queue_enabled %}Enviar para a fila{% else %}Enviar pelo WhatsApp{% endif %}</button>
       <p class="notice info" data-send-status role="status" hidden>Processando mensagem…</p>

@@ -16,7 +16,8 @@ from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from .evolution import evolution_groups, hosted_evolution_pairing_enabled, hosted_evolution_session, hosted_manual_send_enabled, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
+from .dispatch import manual_dispatch_status
+from .evolution import evolution_groups, hosted_evolution_pairing_enabled, hosted_evolution_session, hosted_manual_send_enabled, local_evolution_status, local_evolution_url, logout_local_evolution, pair_local_evolution, send_evolution_test
 from .evolution_queue import enqueue
 from .models import ContactPermission, Customer, Delivery, DispatchControl, EvolutionQueueItem
 from .validation import normalize_phone
@@ -217,7 +218,24 @@ def whatsapp_dispatch(request):
             if result.notice == SIMULATION_NOTICE and data["attachment"]:
                 result = SendResult("info", f"{SIMULATION_NOTICE} Anexo validado: {data['attachment'].name}.")
     ticket = signing.dumps({"user": request.user.pk, "nonce": uuid4().hex}, salt=WEB_TICKET_SALT)
+    states = {}
+    if not batch:
+        manual_status, queue_status = manual_dispatch_status()
+        connection = "unavailable"
+        if composer_simulation:
+            connection = "simulation"
+        elif available:
+            connection = "unchecked" if bound else local_evolution_status()
+        if composer_simulation:
+            manual_status = "Em simulação."
+        elif not available:
+            manual_status = "Indisponível neste ambiente."
+        elif queue_enabled:
+            manual_status = f"{manual_status} Os pedidos individuais deste ambiente entram na fila local."
+        states = {"evolution_connection": connection, "manual_status": manual_status, "queue_status": queue_status,
+                  "manual_send_ready": False, "dispatch_issue": ""}
     return render(request, "crm/whatsapp_dispatch.html", {
+        **states,
         "form": form, "batch": batch, "available": available, "queue_enabled": queue_enabled,
         "composer_simulation": composer_simulation, "hosted_manual": hosted_manual,
         "restricted_destinations": bool(settings.EVOLUTION_TEST_NUMBERS),

@@ -16,6 +16,9 @@ class DispatchBlocked(Exception):
     pass
 
 
+FAILURE_PAUSE_REASON = "Tentativa falhou ou ficou incerta; revisão manual necessária."
+
+
 MESSAGES = {
     "dispatch_paused": "Envios pausados. A reconexão não libera campanhas automaticamente.",
     "dispatch_busy": "Há uma tentativa em andamento. Aguarde ou revise seu resultado antes de continuar.",
@@ -45,18 +48,45 @@ def media_digest(upload):
     return digest.hexdigest()
 
 
+def _control_error(control, *, manual):
+    if control is None or (control.paused and not (manual and control.manual_enabled)):
+        return "dispatch_paused"
+    if control.active_key:
+        return "dispatch_busy"
+    if control.next_allowed_at and control.next_allowed_at > timezone.now():
+        return "dispatch_cooldown"
+    return ""
+
+
 def control_error(*, manual=False):
     try:
-        control = DispatchControl.objects.filter(pk=1).first()
-        if control is None or (control.paused and not (manual and control.manual_enabled)):
-            return "dispatch_paused"
-        if control.active_key:
-            return "dispatch_busy"
-        if control.next_allowed_at and control.next_allowed_at > timezone.now():
-            return "dispatch_cooldown"
+        return _control_error(DispatchControl.objects.filter(pk=1).first(), manual=manual)
     except DatabaseError:
         return "dispatch_unavailable"
-    return ""
+
+
+def manual_dispatch_status():
+    """Exibe apenas motivos conhecidos, pois a pausa aceita texto livre."""
+    try:
+        control = DispatchControl.objects.filter(pk=1).first()
+    except DatabaseError:
+        return MESSAGES["dispatch_unavailable"], "Estado indisponível."
+    issue = _control_error(control, manual=True)
+    queue_state = "Pausada." if control is None or control.paused else "Liberada no controle de envios."
+    if issue == "dispatch_paused":
+        if control is None:
+            detail = "Pausado por padrão. A liberação exige revisão operacional."
+        elif control.reason == FAILURE_PAUSE_REASON:
+            detail = "Pausado após tentativa com falha ou resultado incerto. Revise a última tentativa."
+        else:
+            detail = "Pausado pelo controle de envios. Consulte o motivo registrado no admin e revise a última tentativa."
+        if control and control.active_key:
+            detail += " Há uma tentativa reservada. Aguarde ou revise seu resultado."
+    elif issue == "dispatch_cooldown":
+        detail = f"Intervalo entre envios. Próxima tentativa a partir de {timezone.localtime(control.next_allowed_at):%d/%m/%Y às %H:%M:%S %Z}."
+    else:
+        detail = MESSAGES[issue] if issue else "Liberado no controle de envios."
+    return detail, queue_state
 
 
 def run_dispatch(transport, destination, text, upload, send, *, manual=False, continue_on_failure=False, customer_id=None):
@@ -68,12 +98,9 @@ def run_dispatch(transport, destination, text, upload, send, *, manual=False, co
         with transaction.atomic():
             control, _ = DispatchControl.objects.get_or_create(pk=1)
             control = DispatchControl.objects.select_for_update().get(pk=1)
-            if control.paused and not (manual and control.manual_enabled):
-                raise DispatchBlocked("dispatch_paused")
-            if control.active_key:
-                raise DispatchBlocked("dispatch_busy")
-            if control.next_allowed_at and control.next_allowed_at > timezone.now():
-                raise DispatchBlocked("dispatch_cooldown")
+            issue = _control_error(control, manual=manual)
+            if issue:
+                raise DispatchBlocked(issue)
             if manual and DispatchAttempt.objects.filter(destination=destination, status__in=["sending", "unknown"]).exists():
                 raise DispatchBlocked("dispatch_duplicate")
             previous = DispatchAttempt.objects.filter(request_key=key).first()
@@ -137,7 +164,7 @@ def finish_attempt(attempt_id, key, status, message_id, error, *, continue_on_fa
             if not successful and not (continue_on_failure and status == Delivery.Status.FAILED and not message_id):
                 control.paused = True
                 control.manual_enabled = False
-                control.reason = "Tentativa falhou ou ficou incerta; revisão manual necessária."
+                control.reason = FAILURE_PAUSE_REASON
             control.save()
     except DatabaseError:
         # A transação desfaz a conclusão e preserva a reserva, bloqueando outra tentativa.
