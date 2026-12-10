@@ -101,6 +101,53 @@ class DispatchComposerTests(TestCase):
         control.save()
         self.assertContains(self.client.get(self.url), "Intervalo entre envios. Próxima tentativa a partir de")
 
+    @override_settings(PRODUCTION=False, WHATSAPP_SIMULATION_ONLY=True, WHATSAPP_LOCAL_TOOLS_ALLOWED=True,
+                       EVOLUTION_TEST_ENABLED=True, EVOLUTION_API_URL="http://127.0.0.1:18080")
+    @patch("crm.whatsapp_test.send_evolution_test")
+    @patch("crm.whatsapp_test.local_evolution_status", return_value="open")
+    @patch("crm.studio.local_evolution_status", return_value="open")
+    def test_simulation_shows_connection_without_calling_send(self, settings_status, dispatch_status, send):
+        config = self.client.get(reverse("whatsapp_settings"))
+        self.assertContains(config, "Conectada na Evolution")
+        self.assertIn("no-store", config.headers["Cache-Control"])
+        settings_status.assert_called_once()
+        page = self.client.get(self.url)
+        self.assertContains(page, "Conectada com remetente verificado.")
+        self.assertContains(page, "Em simulação.")
+        response = self.client.post(self.url, {
+            "phone": "82 9198-4040", "message": "Teste", "ticket": page.context["send_ticket"],
+        })
+        self.assertContains(response, "nenhuma mensagem foi enviada")
+        dispatch_status.assert_called_once()
+        send.assert_not_called()
+
+    @override_settings(PRODUCTION=False, WHATSAPP_SIMULATION_ONLY=True, EVOLUTION_TEST_ENABLED=True,
+                       EVOLUTION_API_URL="http://127.0.0.1:18080")
+    @patch("crm.whatsapp_test.logout_local_evolution")
+    @patch("crm.studio.local_evolution_status")
+    def test_second_operator_sees_shared_session_disconnect(self, status, logout):
+        from django.test import Client
+
+        second_operator = Client()
+        second_operator.force_login(get_user_model().objects.create_superuser("outro-operador"))
+        settings_url = reverse("whatsapp_settings")
+        status.return_value = "unverified"
+        self.assertEqual(second_operator.get(settings_url + "?status=1").json(), {"state": "unverified"})
+        self.assertNotContains(second_operator.get(settings_url), "Conectar conta de envio")
+
+        def disconnect():
+            status.return_value = "close"
+            return SendResult("success", "Conta desconectada.")
+
+        logout.side_effect = disconnect
+        response = self.client.post(reverse("whatsapp_local_pairing"), {"action": "logout"})
+        self.assertRedirects(response, settings_url)
+        logout.assert_called_once()
+        state = second_operator.get(settings_url + "?status=1")
+        self.assertEqual(state.json(), {"state": "close"})
+        self.assertIn("no-store", state.headers["Cache-Control"])
+        self.assertContains(second_operator.get(settings_url), "Conectar conta de envio")
+
     @override_settings(PRODUCTION=True, WHATSAPP_SIMULATION_ONLY=True)
     @patch("crm.whatsapp_test.send_evolution_test")
     def test_cloud_manual_composer_validates_without_sending(self, send):

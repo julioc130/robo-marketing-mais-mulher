@@ -21,7 +21,6 @@
         {% elif evolution_connection == "close" %}Desconectada.
         {% elif evolution_connection == "connecting" %}Conectando.
         {% elif evolution_connection == "unverified" %}Sessão aberta. Remetente configurado ainda sem verificação.
-        {% elif evolution_connection == "simulation" %}Consulta desativada em simulação.
         {% elif evolution_connection == "unchecked" %}<a href="{% url 'whatsapp_dispatch' %}">Consultar conexão e atualizar estados</a>
         {% elif evolution_connection == "unconfigured" or evolution_connection == "unavailable" %}Indisponível neste ambiente.
         {% else %}A Evolution não confirmou o estado da sessão.{% endif %}</dd>

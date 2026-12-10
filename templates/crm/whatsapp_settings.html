@@ -1,9 +1,12 @@
 {% extends "crm/workspace.html" %}
+{% load static %}
+{% block head %}<script src="{% static 'crm/whatsapp_session_status.js' %}" defer></script>{% endblock %}
 {% block title %}Configurar WhatsApp{% endblock %}
 {% block area %}Configuração{% endblock %}
 {% block content %}
 <header class="intro"><h1>Configurar WhatsApp</h1><p>Gerencie o vínculo e confira o status do número remetente.</p></header>
 {% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+{% if simulation_only %}<p class="notice info">Envios reais desativados em modo de simulação. O status abaixo consulta a sessão da Evolution quando configurada.</p>{% endif %}
 {% if has_evolution %}
 <div class="settings-layout">
   <section class="account-feature">
@@ -12,12 +15,12 @@
         <h2>Conta de envio</h2>
         <p>WhatsApp pela Evolution{% if not hosted_evolution %} local{% endif %}</p>
       </div>
-      <span class="wa-account-status" data-state="{{ evolution_status }}" role="status">
+      <span class="wa-account-status" data-state="{{ evolution_status }}" data-session-status-url="{% url 'whatsapp_settings' %}?status=1" role="status">
         {% if evolution_status == "open" %}Conectada na Evolution
         {% elif evolution_status == "close" %}Desconectada
         {% elif evolution_status == "connecting" %}Vínculo em andamento
         {% elif evolution_status == "unconfigured" %}Configuração pendente
-        {% elif evolution_status == "unverified" %}Remetente não confirmado
+        {% elif evolution_status == "unverified" %}Remetente não confirmado. Confira se a conta vinculada corresponde ao remetente configurado.
         {% else %}Status indisponível{% endif %}
       </span>
     </div>
@@ -28,7 +31,7 @@
     <div class="wa-account-actions">
       {% if evolution_status == "open" and not hosted_evolution %}
       <a class="primary" href="{% url 'whatsapp_dispatch' %}">Disparo de mensagens <span aria-hidden="true">→</span></a>
-      {% elif evolution_status != "open" %}
+      {% elif evolution_status == "close" or evolution_status == "connecting" or evolution_status == "unconfigured" %}
       <a class="primary" href="{% url 'whatsapp_local_pairing' %}">Conectar conta de envio <span aria-hidden="true">→</span></a>
       {% endif %}
       <a class="wa-account-secondary" href="{% url 'whatsapp_settings' %}">Atualizar status</a>
@@ -36,10 +39,10 @@
   </section>
   <section class="panel operation-panel session-card">
     <h2>Sessão do WhatsApp</h2>
-    <p>Gerencie o aparelho vinculado ao painel.</p>
+    <p>A sessão da Evolution é compartilhada por quem acessa este painel.</p>
     <details class="wa-account-logout">
       <summary>Sair da conta</summary>
-      <p>Para enviar novamente, vincule o celular por QR Code.</p>
+      <p>A saída encerra a sessão compartilhada. Depois, outro operador pode vincular a conta de envio pelo painel.</p>
       <form method="post" action="{% url 'whatsapp_local_pairing' %}">
         {% csrf_token %}
         <button class="wa-account-secondary wa-account-danger" type="submit" name="action" value="logout">Confirmar saída</button>

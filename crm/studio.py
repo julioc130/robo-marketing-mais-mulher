@@ -5,8 +5,10 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from .campaigns import prepare_campaign, preview_campaign
@@ -37,6 +39,7 @@ SEND_RESULTS = {
     "skipped": "Esta mensagem já foi processada ou saiu da fila.",
 }
 
+@never_cache
 @require_http_methods(["GET"])
 def whatsapp_settings(request):
     if not request.user.is_superuser:
@@ -53,6 +56,8 @@ def whatsapp_settings(request):
     else:
         evolution_status = local_evolution_status() if local_evolution else ""
         evolution_sender = settings.WHATSAPP_SENDER_NUMBER if evolution_status == "open" else ""
+    if request.GET.get("status") == "1":
+        return JsonResponse({"state": evolution_status})
     return render(request, "crm/whatsapp_settings.html", {
         "phone_number_id": settings.WHATSAPP_PHONE_NUMBER_ID,
         "sender_number": settings.WHATSAPP_DISPLAY_NUMBER,

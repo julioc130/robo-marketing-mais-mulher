@@ -222,9 +222,7 @@ def whatsapp_dispatch(request):
     if not batch:
         manual_status, queue_status = manual_dispatch_status()
         connection = "unavailable"
-        if composer_simulation:
-            connection = "simulation"
-        elif available:
+        if local or hosted_manual:
             connection = "unchecked" if bound else local_evolution_status()
         if composer_simulation:
             manual_status = "Em simulação."
